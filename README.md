@@ -93,6 +93,7 @@ smartdesk-ai/
 ├── docker-compose.yml                  # Local Docker Compose orchestration
 ├── .env.example                        # Environment template (OpenAI, GitHub, GCP, LangSmith)
 ├── README.md                           # Project overview, benchmarks, quickstart & GCP runbook
+├── OVERVIEW.md                         # Executive Functional & Technical Architecture Overview (presentation doc)
 ├── REQUIREMENTS.md                     # Product Requirements Document (PRD)
 ├── journey.md                          # Chronological progress & Architecture Decisions (AD-01..AD-12)
 ├── requirements.txt                    # Project dependencies
