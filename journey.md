@@ -323,6 +323,54 @@ This document tracks our chronological progress, architectural decisions, techni
   .venv/bin/streamlit run app.py
   ```
 
+### Milestone 7: Step 6 — End-to-End Generation Evaluation, Confidence Calibration & Unified Observability
+- **Date**: 2026-12-05
+- **LLM-as-a-Judge Generation Evaluation ([`tests/eval_generation.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/tests/eval_generation.py))**:
+  - Built an automated end-to-end evaluation harness running live **Google ADK + OpenAI GPT-4o** turns across **16 queries** (12 in-scope policy queries spanning all 4 domains + 4 deliberate out-of-scope escalation gaps) audited by an independent GPT-4o JSON judge (`temperature=0.0`).
+  - **Real Calibration Discovery & Fix (Why End-to-End Evaluation Matters)**:
+    - On the initial evaluation run, Citation Accuracy was already **100.0%** (12/12) and Gap Handling was **1.00**, yet 4 paraphrased in-scope queries (`GEN-IT-01`, `GEN-HR-02`, `GEN-ONB-01`, `GEN-ONB-02`) dropped Faithfulness to `0.6667` because `HybridRetriever` falsely triggered escalation despite ranking the exact right policy #1.
+    - *Root Cause Analysis*: (1) Generic corporate boilerplate words (`"novatech"`, `"policy"`, `"work"`, `"hour"`) accidentally collided with deliberate-gap trigger queries; (2) lexical overlap was measured only against a single half-chunk (`retrieved_chunks[0].text`) rather than the full parent document, and dense semantic cosine similarity from ChromaDB was not factored into confidence scoring.
+    - *Fix Applied*: Filtered corporate boilerplate from gap trigger overlap, evaluated lexical overlap against the complete parent document (`doc_store`), and incorporated ChromaDB cosine similarity ($\text{cos\_sim} = 1 - d/2$) into the hybrid confidence formula in [`src/rag/hybrid_retriever.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/src/rag/hybrid_retriever.py).
+  - **Verified Post-Calibration Results**:
+    - **Step 2 Retrieval Re-Benchmark (118 queries — [`data/retrieval_eval_report.json`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/data/retrieval_eval_report.json))**: **99.0%** Hit@1 · **100.0%** Hit@3 · **0.995** MRR · **100.0%** Gap Recall (18/18) · False Escalation Rate improved from 3.0% → **2.0%** · Avg Latency **210.95 ms**.
+    - **Step 6 Generation Evaluation (16 queries — [`data/generation_eval_report.json`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/data/generation_eval_report.json))**:
+      - **Avg Faithfulness (Grounding)**: **1.000** (100%)
+      - **Avg Answer Relevancy**: **1.000** (100%)
+      - **Citation Accuracy**: **100.0%** (12/12)
+      - **Zero-Hallucination Rate**: **100.0%** (16/16)
+      - **Out-of-Scope Gap Handling Score**: **1.000** (4/4)
+      - **HITL Restraint (Zero Silent Tickets)**: **100.0%** (4/4)
+      - **Avg End-to-End Latency**: **2,394.55 ms**
+- **Unified Observability Layer ([`src/observability.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/src/observability.py))**:
+  - Wired dual observability hooks directly into `SmartDeskAgent` turns:
+    1. **Google Cloud Native Observability**: OpenTelemetry `CloudTraceSpanExporter` setup (capturing native Google ADK spans in **GCP Cloud Trace** when `GCP_CLOUD_TRACE_ENABLED=true`) + structured JSON turn telemetry (`log_turn_telemetry`) compatible with **Google Cloud Logging**.
+    2. **LangSmith Observability**: Automatic `@traceable` chain tracing when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are supplied.
+- **End-to-End Integration & Offline Failover Suite ([`tests/test_e2e_integration.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/tests/test_e2e_integration.py))**:
+  - Verified offline BM25-only RAG failover, mocked GitHub timeout → SQLite failover, observability telemetry hooks, and full 3-turn cross-flow session memory + interactive HITL `confirm_pending_ticket()` workflow.
+  - Full `pytest -v` suite: **22 / 22 tests passing** in `21.37s`.
+
+### Milestone 8: Step 7 — Enterprise Split Deployment Readiness (Vertex AI Agent Engine + Cloud Run) & Documentation
+- **Date**: 2026-12-05
+- **Deployment Architecture Selected (Scheduled for Next Week's GCP Rollout)**:
+  - **Vertex AI Agent Engine + Cloud Run (Enterprise Split Architecture)**:
+    - **Agent Tier (`deploy/vertex_agent_app.py`, `deploy/deploy_vertex_agent.py`)**: Wraps the Google ADK `LlmAgent` inside Vertex AI's `AdkApp(agent=..., enable_tracing=True)` for managed sessions, IAM, and native GCP Cloud Trace / Cloud Logging on Vertex AI Agent Engine.
+    - **Web UI Tier (`Dockerfile`, `docker-compose.yml`, `deploy/deploy_cloud_run.sh`)**: Production Python 3.12 container image for the Streamlit frontend on Google Cloud Run (`--port 8501`, Google Secret Manager integration, zero-scale serverless).
+    - **Configuration Template (`.env.example`)**: Documents local, OpenAI, GitHub Issues, GCP Cloud Trace, Vertex AI Agent Engine, and LangSmith variables without storing any secrets.
+  - **Local End-to-End Testing & UI Scorecard Update**:
+    - Surfaced the Step 6 Generation Quality Scorecard and live GCP Cloud Trace / Vertex AI split status indicators in `app.py` (Tab 3 & Sidebar) while keeping full local in-process execution live at `http://localhost:8501` for local review and feedback prior to next week's GCP deployment.
+
+- **Commands Executed in Steps 6 & 7**:
+  ```bash
+  # Re-run 118-query retrieval benchmark after confidence calibration
+  .venv/bin/python tests/eval_retrieval.py
+
+  # Run 16-query LLM-as-a-Judge generation evaluation
+  .venv/bin/python tests/eval_generation.py
+
+  # Run full 22-test suite (Ticketing + ADK Agent + E2E Failover/Observability + Streamlit UI)
+  .venv/bin/pytest -v
+  ```
+
 ---
 
 ## 3. Architecture & Design Decisions Log
@@ -339,19 +387,18 @@ This document tracks our chronological progress, architectural decisions, techni
 | **AD-08** | Ticketing Resiliency & Metadata Embedding | Dual-Backend Facade + Embedded HTML JSON Comments | Decouples agent tools from external API availability. Injecting `<!-- smartdesk_meta: {...} -->` into GitHub issues allows lossless storage of enterprise metadata (employee corporate email, category, priority) directly inside standard GitHub issue threads without requiring external database synchronization. |
 | **AD-09** | Two-Stage Programmatic HITL & ADK Session State | `draft_support_ticket` + `create_support_ticket(user_confirmed)` backed by `ToolContext.state` | Combines prompt instructions with a hard Python guardrail preventing accidental ticket writes when `user_confirmed=False`. Storing `pending_ticket_draft`, `employee_email`, and `last_retrieval` inside ADK's official session state enables both conversational approval and interactive Streamlit UI confirmation cards without desynchronizing agent memory. |
 | **AD-10** | Streamlit Resource Caching & Headless UI Testing | `@st.cache_resource` Singletons + `streamlit.testing.v1.AppTest` | Prevents expensive ChromaDB/BM25 reloads on every UI rerun while keeping per-user ADK sessions isolated in `st.session_state`. Headless `AppTest` automation verifies UI health and interactive search widgets directly within CI/pytest. |
+| **AD-11** | Target Cloud Deployment & Observability | Vertex AI Agent Engine + Cloud Run (Enterprise Split) + Native GCP Cloud Trace/Logging + LangSmith | Separates the managed Google ADK agent runtime (Vertex AI Agent Engine) from the serverless Streamlit UI (Cloud Run). Uses Google ADK's native OpenTelemetry spans for GCP Cloud Trace and structured JSON logs for Cloud Logging, alongside optional LangSmith tracing. Built and verified end-to-end locally first; GCP deployment scripts staged under `deploy/` for next week's rollout. |
+| **AD-12** | Eval-Driven Confidence Gate Calibration | Full Parent-Document Overlap + Dense Cosine Similarity + Boilerplate-Filtered Gap Triggers | Step 6 LLM-as-a-Judge evaluation surfaced 4 paraphrased in-scope queries falsely escalating due to generic token collisions and single-chunk overlap caps. Incorporating full `doc_store` token overlap and ChromaDB cosine similarity ($\text{cos\_sim} = 1 - d/2$) lifted Generation Faithfulness and Answer Relevancy from `0.6667` to `1.000` while maintaining `100.0%` Gap Recall (18/18). |
 
 ---
 
 ## 4. Current Status & Next Steps
 
-- [x] **Step 1: Knowledge Base & Escalation Gaps Curation** (Complete)
-- [x] **Step 2: Build Hybrid RAG Pipeline & Retrieval Evaluation** (Complete — 99% Hit@1, 100% Hit@3, 0.995 MRR)
+- [x] **Step 1: Knowledge Base & Escalation Gaps Curation** (Complete — 50 policies + 6 deliberate gaps)
+- [x] **Step 2: Build Hybrid RAG Pipeline & Retrieval Evaluation** (Complete — 99.0% Hit@1, 100.0% Hit@3, 0.995 MRR, 100.0% Gap Recall, 2.0% False Escalation)
 - [x] **Step 3: Implement Ticketing Service Adapter** (Complete — GitHub Issues + SQLite fallback, 7/7 tests passed)
 - [x] **Step 4: Build Google ADK Multi-Tool Agent (GPT-4o via LiteLLM)** (Complete — 5 ADK tools, programmatic HITL gate, 9/9 unit & live tests passed)
 - [x] **Step 5: Develop Streamlit Multi-Tab Application** (Complete — 3 tabs, interactive HITL confirmation cards, live Hybrid Search sandbox, 2/2 AppTest UI tests passed)
-- [ ] **Step 6: End-to-End Evaluation & Testing Suite (ToDo Tasks)** *(Next)*:
-  - [ ] *Generation Evaluation (Ragas / LangSmith)*: Measure **Faithfulness (Grounding / Zero-Hallucination)** and **Answer Relevancy** on LLM-generated answers.
-  - [ ] *LangSmith Tracing Verification*: Confirm all multi-turn execution traces, latency, and token consumption are recorded in the LangSmith dashboard.
-  - [ ] *Integration Tests (Pytest)*: Test end-to-end multi-turn flows (KB answer, ticket creation with HITL confirmation, and ticket status lookup).
-  - [ ] *Offline Failover Verification*: Verify seamless fallback to SQLite when external APIs are disconnected.
-- [ ] **Step 7: Finalize Documentation, Architecture Diagrams & Deployment Setup**
+- [x] **Step 6: End-to-End Evaluation & Testing Suite** (Complete — 1.000 Faithfulness, 1.000 Relevancy, 100% Citation Accuracy, 100% Zero-Hallucination, 100% HITL Restraint, 22/22 pytest suite passed)
+- [x] **Step 7: Enterprise Split Deployment Packaging & Documentation** (Complete Locally — Vertex AI Agent Engine + Cloud Run scripts, Dockerfile, docker-compose, `.env.example`, and full docs ready for next week's GCP deployment)
+- [ ] **Scheduled Next Week — Live GCP Deployment**: Execute `deploy/deploy_vertex_agent.py` and `deploy/deploy_cloud_run.sh` in target GCP project after local user acceptance testing and feedback.

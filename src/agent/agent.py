@@ -23,6 +23,11 @@ from google.genai import types
 
 from src.agent.prompts import SMARTDESK_SYSTEM_INSTRUCTION
 from src.agent.tools import SmartDeskTools
+from src.observability import (
+    configure_gcp_observability,
+    is_langsmith_enabled,
+    log_turn_telemetry,
+)
 from src.rag.hybrid_retriever import HybridRetriever
 from src.ticketing.service import TicketingService
 
@@ -41,23 +46,12 @@ def _run_coro(coro: Coroutine[Any, Any, T]) -> T:
     with ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(asyncio.run, coro).result()
 
-# Optional LangSmith tracing integration
+
+# Optional LangSmith tracing decorator
 try:
     from langsmith import traceable as _langsmith_traceable
-    _HAS_LANGSMITH = True
 except ImportError:
-    _HAS_LANGSMITH = False
     _langsmith_traceable = None
-
-
-def is_langsmith_enabled() -> bool:
-    """Return True if LangSmith tracing is configured and active."""
-    tracing_flag = (
-        os.getenv("LANGSMITH_TRACING", "").lower() == "true"
-        or os.getenv("LANGCHAIN_TRACING_V2", "").lower() == "true"
-    )
-    has_key = bool(os.getenv("LANGSMITH_API_KEY") or os.getenv("LANGCHAIN_API_KEY"))
-    return _HAS_LANGSMITH and tracing_flag and has_key
 
 
 @dataclass
@@ -116,6 +110,7 @@ class SmartDeskAgent:
     ):
         self.app_name = app_name
         self.model_name = model_name or os.getenv("SMARTDESK_LLM_MODEL", "openai/gpt-4o")
+        configure_gcp_observability(service_name=self.app_name)
         self.retriever = retriever or HybridRetriever()
         self.ticketing = ticketing or TicketingService()
         self.tools_container = SmartDeskTools(
@@ -347,6 +342,16 @@ class SmartDeskAgent:
                 "I processed your request, but did not generate a text response. "
                 "Please let me know how I can help you further."
             )
+
+        log_turn_telemetry(
+            session_id=session_id,
+            model_name=self.model_name,
+            tools_called=[tc["name"] for tc in tool_calls_log],
+            confidence=confidence,
+            escalation_needed=escalation_needed,
+            latency_ms=latency_ms,
+            ticket_created_id=(created_ticket_this_turn or {}).get("ticket_id"),
+        )
 
         return SmartDeskResponse(
             text=final_text,

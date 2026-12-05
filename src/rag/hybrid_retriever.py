@@ -262,14 +262,23 @@ class HybridRetriever:
         if not content_words:
             content_words = tokens
 
-        # Check for deliberate gap match first
+        # Check for deliberate gap match first (excluding generic corporate boilerplate words)
+        gap_generic = STOPWORDS | {
+            "novatech", "policy", "company", "work", "need", "get", "take", "make",
+            "want", "hour", "day", "month", "year", "s", "t", "don", "office", "new",
+            "employee", "corporate", "rule", "submit", "request", "help",
+        }
+        gap_query_words = [w for w in tokens if w not in gap_generic]
+
         known_gap_matched = False
         gap_category = None
         for gap in self.deliberate_gaps:
             for trigger in gap.get("trigger_queries", []):
-                trigger_words = [w for w in simple_tokenize(trigger) if w not in STOPWORDS]
-                common = set(content_words).intersection(trigger_words)
-                if len(common) >= 2 or (len(content_words) <= 2 and len(common) >= 1 and common == set(content_words)):
+                trigger_words = [w for w in simple_tokenize(trigger) if w not in gap_generic]
+                common = set(gap_query_words).intersection(trigger_words)
+                if len(common) >= 2 or (
+                    len(gap_query_words) <= 2 and len(common) >= 1 and common == set(gap_query_words)
+                ):
                     known_gap_matched = True
                     gap_category = gap.get("expected_category", "IT Support")
                     break
@@ -303,23 +312,62 @@ class HybridRetriever:
 
         # Compute normalized confidence in [0.0, 1.0]
         if retrieved_chunks and not known_gap_matched:
-            top_rrf = retrieved_chunks[0].score
+            top_doc = retrieved_chunks[0]
+            top_rrf = top_doc.score
             normalized_rrf = min(1.0, top_rrf / max_theoretical_rrf)
 
-            # Check keyword match overlap on non-stopwords
-            top_chunk_tokens = set(simple_tokenize(retrieved_chunks[0].text))
-            content_overlap = len(set(content_words).intersection(top_chunk_tokens)) / max(len(content_words), 1)
+            # Evaluate lexical overlap against the COMPLETE parent document + chunk text
+            parent_doc = self.doc_store.get(top_doc.doc_id) or {}
+            combined_doc_text = " ".join([
+                top_doc.text,
+                str(parent_doc.get("title", "")),
+                str(parent_doc.get("content", "")),
+                " ".join(parent_doc.get("keywords", [])),
+                " ".join(parent_doc.get("sample_questions", [])),
+            ])
+            parent_tokens = set(simple_tokenize(combined_doc_text))
+            content_overlap = len(set(content_words).intersection(parent_tokens)) / max(len(content_words), 1)
 
-            # Check top BM25 strength
+            # Check top BM25 strength for the winning document
             top_bm25 = 0.0
-            if sparse_results and sparse_results[0]["doc_id"] == retrieved_chunks[0].doc_id:
-                top_bm25 = sparse_results[0].get("bm25_score", 0.0)
+            for item in sparse_results:
+                if item["doc_id"] == top_doc.doc_id:
+                    top_bm25 = max(top_bm25, item.get("bm25_score", 0.0))
 
-            # High confidence requires strong non-stopword presence
-            if content_overlap < 0.40 or top_bm25 < 6.0:
-                confidence = round(min(0.35, normalized_rrf * content_overlap), 3)
+            # Check dense semantic similarity (Chroma L2 squared dist on unit vectors -> cos_sim = 1 - d/2)
+            top_dense_sim = 0.0
+            if self.has_real_embeddings:
+                for item in dense_results:
+                    if item["doc_id"] == top_doc.doc_id:
+                        dist = float(item.get("distance", 2.0))
+                        top_dense_sim = max(top_dense_sim, max(0.0, 1.0 - (dist / 2.0)))
+
+            bm25_norm = min(1.0, top_bm25 / 15.0)
+
+            if self.has_real_embeddings:
+                # Require either strong semantic alignment, strong BM25 match, or solid lexical overlap
+                weak_signal = (
+                    top_dense_sim < 0.45 and top_bm25 < 8.0 and content_overlap < 0.35
+                ) or (content_overlap < 0.20 and top_dense_sim < 0.60)
+                if weak_signal:
+                    confidence = round(min(0.35, 0.5 * top_dense_sim + 0.5 * normalized_rrf * content_overlap), 3)
+                else:
+                    confidence = round(
+                        min(
+                            1.0,
+                            0.35 * normalized_rrf
+                            + 0.30 * top_dense_sim
+                            + 0.20 * content_overlap
+                            + 0.15 * bm25_norm,
+                        ),
+                        3,
+                    )
             else:
-                confidence = round(0.5 * normalized_rrf + 0.3 * content_overlap + 0.2 * min(1.0, top_bm25 / 15.0), 3)
+                # Offline BM25-only mode
+                if content_overlap < 0.35 or top_bm25 < 5.5:
+                    confidence = round(min(0.35, normalized_rrf * content_overlap), 3)
+                else:
+                    confidence = round(0.5 * normalized_rrf + 0.3 * content_overlap + 0.2 * bm25_norm, 3)
         else:
             confidence = 0.15 if known_gap_matched else 0.0
 

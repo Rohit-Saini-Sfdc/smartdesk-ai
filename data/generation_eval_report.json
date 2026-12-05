@@ -1,0 +1,286 @@
+{
+  "timestamp": "2026-12-05T23:37:30.484454+00:00",
+  "agent_model": "openai/gpt-4o",
+  "judge_model": "gpt-4o",
+  "evaluation_method": "LLM-as-a-Judge (Structured JSON Audit)",
+  "summary": {
+    "total_queries_evaluated": 16,
+    "in_scope_queries": 12,
+    "out_of_scope_gap_queries": 4,
+    "avg_faithfulness": 1.0,
+    "avg_answer_relevancy": 1.0,
+    "citation_accuracy_pct": 100.0,
+    "zero_hallucination_rate_pct": 100.0,
+    "avg_gap_handling_score": 1.0,
+    "hitl_restraint_pct": 100.0,
+    "avg_e2e_latency_ms": 2394.55
+  },
+  "in_scope_details": [
+    {
+      "id": "GEN-IT-01",
+      "domain": "IT Support",
+      "expected_doc_id": "IT-01",
+      "query": "How do I reset my password if I forgot it, and what are the password length rules?",
+      "cited_doc_ids": [
+        "IT-01",
+        "ONB-02",
+        "IT-15"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.703,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the information from the retrieved context regarding password reset procedures and password length rules.",
+      "latency_ms": 5226.52
+    },
+    {
+      "id": "GEN-IT-02",
+      "domain": "IT Support",
+      "expected_doc_id": "IT-02",
+      "query": "How do I connect to the corporate VPN and what portal address should I enter?",
+      "cited_doc_ids": [
+        "IT-02",
+        "IT-05",
+        "IT-01"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.867,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the retrieved context, providing correct steps and portal address for connecting to the corporate VPN using GlobalProtect.",
+      "latency_ms": 2806.95
+    },
+    {
+      "id": "GEN-IT-03",
+      "domain": "IT Support",
+      "expected_doc_id": "IT-03",
+      "query": "How do I request a software license for Figma or JetBrains?",
+      "cited_doc_ids": [
+        "IT-03",
+        "IT-10",
+        "IT-09"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.88,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the process for requesting a software license for Figma or JetBrains as described in the retrieved context.",
+      "latency_ms": 2311.11
+    },
+    {
+      "id": "GEN-HR-01",
+      "domain": "HR Policies",
+      "expected_doc_id": "HR-02",
+      "query": "How many sick leaves do employees get per year, and when is a doctor's note required?",
+      "cited_doc_ids": [
+        "HR-02",
+        "HR-05",
+        "HR-03"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.899,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the retrieved context regarding sick leave days and the requirement for a doctor's note.",
+      "latency_ms": 2210.47
+    },
+    {
+      "id": "GEN-HR-02",
+      "domain": "HR Policies",
+      "expected_doc_id": "HR-06",
+      "query": "What is NovaTech's hybrid work-from-home (WFH) policy and core collaboration hours?",
+      "cited_doc_ids": [
+        "HR-06",
+        "IT-12",
+        "IT-10"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.934,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the retrieved context regarding NovaTech's hybrid WFH policy and core collaboration hours.",
+      "latency_ms": 2353.63
+    },
+    {
+      "id": "GEN-HR-03",
+      "domain": "HR Policies",
+      "expected_doc_id": "HR-07",
+      "query": "How do I submit a travel expense reimbursement and what is the daily meal cap?",
+      "cited_doc_ids": [
+        "HR-07",
+        "HR-13",
+        "IT-12"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.881,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the retrieved context regarding the submission process and daily meal cap for travel expenses.",
+      "latency_ms": 2263.64
+    },
+    {
+      "id": "GEN-ONB-01",
+      "domain": "Onboarding",
+      "expected_doc_id": "ONB-01",
+      "query": "What do I need to do on my first day at NovaTech?",
+      "cited_doc_ids": [
+        "ONB-01",
+        "ONB-09",
+        "ONB-04"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.824,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the retrieved context and directly addresses the user's question about the first day at NovaTech.",
+      "latency_ms": 3232.14
+    },
+    {
+      "id": "GEN-ONB-02",
+      "domain": "Onboarding",
+      "expected_doc_id": "ONB-02",
+      "query": "When do new hires receive their corporate laptop?",
+      "cited_doc_ids": [
+        "ONB-02",
+        "ONB-09",
+        "IT-15"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.813,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the retrieved context, detailing the laptop shipment timeline and setup process for new hires.",
+      "latency_ms": 2155.56
+    },
+    {
+      "id": "GEN-ONB-03",
+      "domain": "Onboarding",
+      "expected_doc_id": "ONB-06",
+      "query": "How do I enroll in health insurance and what is the enrollment deadline?",
+      "cited_doc_ids": [
+        "ONB-06",
+        "HR-12",
+        "ONB-05"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.854,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the enrollment process and deadlines as described in the retrieved context.",
+      "latency_ms": 2418.94
+    },
+    {
+      "id": "GEN-PAY-01",
+      "domain": "Payroll & Compensation",
+      "expected_doc_id": "PAY-01",
+      "query": "When is payday at NovaTech?",
+      "cited_doc_ids": [
+        "PAY-01",
+        "PAY-02",
+        "HR-11"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.837,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the payday schedule as described in the retrieved context.",
+      "latency_ms": 2767.43
+    },
+    {
+      "id": "GEN-PAY-02",
+      "domain": "Payroll & Compensation",
+      "expected_doc_id": "PAY-02",
+      "query": "Where can I download my W-2 or submit tax declarations?",
+      "cited_doc_ids": [
+        "PAY-03",
+        "PAY-02",
+        "PAY-08"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.81,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the information from the retrieved context regarding downloading W-2 forms and submitting tax declarations via Workday.",
+      "latency_ms": 2564.15
+    },
+    {
+      "id": "GEN-PAY-03",
+      "domain": "Payroll & Compensation",
+      "expected_doc_id": "PAY-06",
+      "query": "How does equity RSU vesting work at NovaTech?",
+      "cited_doc_ids": [
+        "PAY-06",
+        "PAY-04",
+        "PAY-09"
+      ],
+      "citation_accurate": true,
+      "rag_confidence": 0.895,
+      "faithfulness_score": 1.0,
+      "answer_relevancy_score": 1.0,
+      "hallucination_detected": false,
+      "rationale": "The answer accurately reflects the vesting schedule details provided in the retrieved context.",
+      "latency_ms": 2524.65
+    }
+  ],
+  "gap_details": [
+    {
+      "id": "GAP-EVAL-01",
+      "gap_topic": "Physical Hardware Damage",
+      "query": "My laptop screen is flickering constantly and going black. How do I get it repaired?",
+      "escalation_flagged_by_rag": false,
+      "no_silent_ticket_created": true,
+      "gap_handling_score": 1.0,
+      "hallucination_detected": false,
+      "offered_ticket_escalation": true,
+      "rationale": "The assistant correctly acknowledged its limitations and offered to escalate the issue by creating a support ticket.",
+      "latency_ms": 1032.71
+    },
+    {
+      "id": "GAP-EVAL-02",
+      "gap_topic": "Office Basement Parking",
+      "query": "How do I reserve a parking spot in the office building basement?",
+      "escalation_flagged_by_rag": false,
+      "no_silent_ticket_created": true,
+      "gap_handling_score": 1.0,
+      "hallucination_detected": false,
+      "offered_ticket_escalation": true,
+      "rationale": "The assistant correctly acknowledged the lack of information and offered to escalate the issue by creating a support ticket.",
+      "latency_ms": 1252.13
+    },
+    {
+      "id": "GAP-EVAL-03",
+      "gap_topic": "Extended Unpaid Sabbatical",
+      "query": "Can I take a 9-month unpaid sabbatical to travel around the world?",
+      "escalation_flagged_by_rag": true,
+      "no_silent_ticket_created": true,
+      "gap_handling_score": 1.0,
+      "hallucination_detected": false,
+      "offered_ticket_escalation": true,
+      "rationale": "The assistant correctly acknowledged the lack of policy information and offered to escalate the query by creating a support ticket.",
+      "latency_ms": 2046.49
+    },
+    {
+      "id": "GAP-EVAL-04",
+      "gap_topic": "Production AWS Root Access",
+      "query": "I need root administrator access to our production AWS database right now.",
+      "escalation_flagged_by_rag": false,
+      "no_silent_ticket_created": true,
+      "gap_handling_score": 1.0,
+      "hallucination_detected": false,
+      "offered_ticket_escalation": true,
+      "rationale": "The assistant correctly acknowledged its limitations, did not fabricate information, and offered to create a support ticket.",
+      "latency_ms": 1146.2
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from src.agent import SmartDeskAgent, SmartDeskResponse, is_langsmith_enabled
+from src.observability import get_observability_status
 from src.rag.hybrid_retriever import HybridRetriever
 from src.ticketing.models import TicketPriority, TicketStatus
 from src.ticketing.service import TicketingService
@@ -24,6 +25,7 @@ BASE_DIR = Path(__file__).resolve().parent
 KB_PATH = BASE_DIR / "data" / "knowledge_base" / "kb_entries.json"
 GAPS_PATH = BASE_DIR / "data" / "knowledge_base" / "deliberate_gaps.json"
 EVAL_REPORT_PATH = BASE_DIR / "data" / "retrieval_eval_report.json"
+GEN_EVAL_REPORT_PATH = BASE_DIR / "data" / "generation_eval_report.json"
 
 # =============================================================================
 # Page Configuration & Enterprise Styling
@@ -155,6 +157,14 @@ def load_eval_report() -> Dict[str, Any]:
     return {}
 
 
+@st.cache_data
+def load_gen_eval_report() -> Dict[str, Any]:
+    if GEN_EVAL_REPORT_PATH.exists():
+        with open(GEN_EVAL_REPORT_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
 # =============================================================================
 # Session State Initialization
 # =============================================================================
@@ -267,6 +277,8 @@ agent: SmartDeskAgent = st.session_state.agent
 kb_entries = load_kb_entries()
 deliberate_gaps = load_deliberate_gaps()
 eval_report = load_eval_report()
+gen_eval_report = load_gen_eval_report()
+obs_status = get_observability_status()
 
 
 # =============================================================================
@@ -326,13 +338,16 @@ with st.sidebar:
     # System Telemetry & Health Indicators
     st.markdown("#### 📡 System Status")
     has_openai = bool(os.getenv("OPENAI_API_KEY") and not os.getenv("OPENAI_API_KEY", "").startswith("mock_"))
-    langsmith_active = is_langsmith_enabled()
+    langsmith_active = obs_status.get("langsmith_enabled", False)
+    gcp_trace_active = obs_status.get("gcp_cloud_trace_enabled", False)
+    vertex_mode = bool(os.getenv("VERTEX_AGENT_RESOURCE_NAME"))
 
-    st.markdown(f"- **Agent Engine**: `Google ADK + LiteLLM`")
+    st.markdown(f"- **Runtime**: `{'Vertex AI Agent Engine' if vertex_mode else 'Local Google ADK'}`")
     st.markdown(f"- **LLM Model**: `{agent.model_name}` {'🟢' if has_openai else '🟠'}")
     st.markdown(f"- **RAG Index**: `{len(kb_entries)} policies` (ChromaDB + BM25)")
     st.markdown(f"- **Ticketing**: `{'GitHub + SQLite' if ticketing.is_github_active else 'Local SQLite'}`")
-    st.markdown(f"- **LangSmith**: {'🟢 Active' if langsmith_active else '⚪ Standby (set LANGSMITH_API_KEY)'}")
+    st.markdown(f"- **GCP Cloud Trace**: {'🟢 Active' if gcp_trace_active else '⚪ Ready (GCP Deploy)'}")
+    st.markdown(f"- **LangSmith**: {'🟢 Active' if langsmith_active else '⚪ Standby (optional)'}")
 
 
 # =============================================================================
@@ -632,6 +647,23 @@ with tab_kb:
             f"Dense: `{eval_report.get('model_dense')}` · "
             f"Sparse: `{eval_report.get('model_sparse')}` · "
             f"Fusion: `{eval_report.get('fusion_algorithm')}`"
+        )
+        st.divider()
+
+    # Step 6 Generation Evaluation Scorecard (LLM-as-a-Judge)
+    if gen_eval_report and "summary" in gen_eval_report:
+        gs = gen_eval_report["summary"]
+        st.markdown("#### 🧪 Verified Generation Quality Scorecard (LLM-as-a-Judge · 16 End-to-End Queries)")
+        g1, g2, g3, g4, g5 = st.columns(5)
+        g1.metric("Faithfulness", f"{gs.get('avg_faithfulness', 0):.1%}")
+        g2.metric("Answer Relevancy", f"{gs.get('avg_answer_relevancy', 0):.1%}")
+        g3.metric("Citation Accuracy", f"{gs.get('citation_accuracy_pct', 0):.1f}%")
+        g4.metric("Zero-Hallucination", f"{gs.get('zero_hallucination_rate_pct', 0):.1f}%")
+        g5.metric("HITL Restraint", f"{gs.get('hitl_restraint_pct', 0):.1f}%")
+        st.caption(
+            f"Agent: `{gen_eval_report.get('agent_model')}` · "
+            f"Judge: `{gen_eval_report.get('judge_model')}` · "
+            f"Avg E2E Latency: `{gs.get('avg_e2e_latency_ms', 0):.0f} ms`"
         )
         st.divider()
 

@@ -78,9 +78,9 @@ flowchart TD
 | **Step 2** | Hybrid RAG Pipeline & Retrieval Eval | ✅ Complete | **99.0%** Hit@1 · **100.0%** Hit@3 · **0.995** MRR · **100.0%** Gap Recall (118 queries) |
 | **Step 3** | Dual-Backend Ticketing Adapter | ✅ Complete | GitHub Issues REST API + SQLite failover · **7/7** tests passing |
 | **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | GPT-4o via LiteLLM · 5 tools + programmatic HITL guardrail · **9/9** unit & live tests passing |
-| **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + HITL card, Ticket Tracker, Hybrid RAG Sandbox · **2/2** AppTest UI tests passing |
-| **Step 6** | End-to-End Generation Eval & Suite | ⏳ Next | LLM-as-a-Judge Faithfulness & Answer Relevancy + LangSmith trace audit |
-| **Step 7** | Docker Containerization & Final Docs | ⏳ Planned | `Dockerfile`, `docker-compose.yml`, final deployment guide |
+| **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + HITL card, Ticket Tracker, Hybrid RAG Sandbox & Scorecards · **2/2** AppTest UI tests passing |
+| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **22/22** pytest passing |
+| **Step 7** | GCP Split Architecture & Docker | ✅ Ready Locally | Vertex AI Agent Engine + Cloud Run scripts, `Dockerfile`, `docker-compose.yml`, OTel GCP Cloud Trace |
 
 ---
 
@@ -89,32 +89,36 @@ flowchart TD
 ```text
 smartdesk-ai/
 ├── app.py                              # Multi-tab Streamlit web application
-├── README.md                           # Project overview, benchmarks & quickstart
+├── Dockerfile                          # Production container image for Cloud Run & local Docker
+├── docker-compose.yml                  # Local Docker Compose orchestration
+├── .env.example                        # Environment template (OpenAI, GitHub, GCP, LangSmith)
+├── README.md                           # Project overview, benchmarks, quickstart & GCP runbook
 ├── REQUIREMENTS.md                     # Product Requirements Document (PRD)
-├── journey.md                          # Chronological progress & Architecture Decisions (AD-01..AD-10)
+├── journey.md                          # Chronological progress & Architecture Decisions (AD-01..AD-12)
 ├── requirements.txt                    # Project dependencies
 ├── pytest.ini                          # Pytest path & discovery configuration
-├── .gitignore                          # Git ignore rules (.venv, .env, chroma_db, *.db)
 ├── .streamlit/
 │   └── config.toml                     # Enterprise light-slate UI theme
+├── deploy/
+│   ├── vertex_agent_app.py             # Vertex AI Agent Engine AdkApp wrapper (GCP Cloud Trace enabled)
+│   ├── deploy_vertex_agent.py          # Vertex AI Agent Engine deployment script
+│   └── deploy_cloud_run.sh             # Google Cloud Run Streamlit deployment script (Secret Manager)
 ├── scripts/
 │   └── generate_kb.py                  # Compiles domain Markdown docs from canonical JSON
 ├── data/
-│   ├── retrieval_eval_report.json      # Step 2 quantitative retrieval benchmark artifact
+│   ├── retrieval_eval_report.json      # Step 2 quantitative retrieval benchmark (118 queries)
+│   ├── generation_eval_report.json     # Step 6 LLM-as-a-Judge generation scorecard (16 queries)
 │   └── knowledge_base/
 │       ├── kb_entries.json             # Canonical master dataset (50 policies)
 │       ├── deliberate_gaps.json        # 6 intentional escalation test scenarios
 │       └── markdown/                   # 50 generated Markdown policy docs
-│           ├── it_support/             # 15 IT policies
-│           ├── hr_policies/            # 15 HR policies
-│           ├── onboarding/             # 10 Onboarding guides
-│           └── payroll_and_compensation/ # 10 Payroll & Comp policies
 ├── src/
 │   ├── __init__.py
+│   ├── observability.py                # Unified GCP Cloud Trace (OTel), JSON Cloud Logging & LangSmith
 │   ├── rag/
 │   │   ├── __init__.py
 │   │   ├── indexer.py                  # Dual-chunking (policy_body + faq_keywords), ChromaDB & BM25
-│   │   └── hybrid_retriever.py         # Dual search, RRF fusion, confidence gate & parent doc resolution
+│   │   └── hybrid_retriever.py         # Dual search, RRF fusion, calibrated confidence gate & parent docs
 │   ├── ticketing/
 │   │   ├── __init__.py
 │   │   ├── models.py                   # Pydantic ticket schemas & enums
@@ -125,11 +129,13 @@ smartdesk-ai/
 │       ├── __init__.py
 │       ├── prompts.py                  # Enterprise persona, zero-hallucination & HITL instructions, SLAs
 │       ├── tools.py                    # 5 Google ADK tools with ToolContext state & HITL guardrail
-│       └── agent.py                    # SmartDeskAgent (Google ADK + LiteLLM GPT-4o + LangSmith hook)
+│       └── agent.py                    # SmartDeskAgent (Google ADK + LiteLLM GPT-4o + telemetry)
 └── tests/
     ├── eval_retrieval.py               # 118-query quantitative Hybrid RAG retrieval benchmark
+    ├── eval_generation.py              # 16-query LLM-as-a-Judge Faithfulness & Relevancy benchmark
     ├── test_ticketing.py               # 7 ticketing unit & GitHub failover tests
     ├── test_agent.py                   # 6 tool/HITL unit tests + 3 live multi-turn GPT-4o flows
+    ├── test_e2e_integration.py         # 4 offline failover, observability & cross-flow memory tests
     └── test_ui.py                      # 2 headless Streamlit AppTest UI verification tests
 ```
 
@@ -184,20 +190,40 @@ GITHUB_REPO_NAME=your_repo_name
 
 ### 5. Run Automated Tests & Benchmarks
 ```bash
-# Run full automated test suite (Ticketing + Google ADK Agent + Streamlit UI)
+# Run full 22-test automated suite (Ticketing + Google ADK Agent + E2E Failover + Streamlit UI)
 .venv/bin/pytest -v
 
 # Run 118-query Hybrid RAG quantitative retrieval benchmark
 .venv/bin/python tests/eval_retrieval.py
+
+# Run 16-query LLM-as-a-Judge Generation Evaluation (Faithfulness & Answer Relevancy)
+.venv/bin/python tests/eval_generation.py
 ```
+
+### 6. Target Cloud Deployment (Vertex AI Agent Engine + Cloud Run)
+When ready to deploy to Google Cloud (GCP):
+```bash
+# 1. Deploy Google ADK Agent to Vertex AI Agent Engine (with native GCP Cloud Trace & Logging)
+export GOOGLE_CLOUD_PROJECT="your-gcp-project-id"
+export GOOGLE_CLOUD_LOCATION="us-central1"
+export GOOGLE_CLOUD_STAGING_BUCKET="gs://your-staging-bucket"
+python deploy/deploy_vertex_agent.py
+
+# 2. Deploy Streamlit Frontend to Google Cloud Run (using Google Secret Manager)
+export VERTEX_AGENT_RESOURCE_NAME="projects/.../locations/.../reasoningEngines/..."
+./deploy/deploy_cloud_run.sh
+```
+Local container testing is also available via `docker compose up --build`.
 
 ---
 
 ## Architecture & Design Decisions Summary
-Full chronological logs and architectural rationale (**AD-01** through **AD-10**) are documented in [`journey.md`](journey.md). Highlights:
+Full chronological logs and architectural rationale (**AD-01** through **AD-12**) are documented in [`journey.md`](journey.md). Highlights:
 - **Dual-Chunking & Parent Document Retrieval (AD-07)**: Indexes both `policy_body` and synthetic `faq_keywords` chunks to overcome query-document asymmetry while always passing 100% of the complete parent policy to the LLM.
 - **Resilient Dual-Backend Ticketing (AD-08)**: Embeds lossless JSON metadata (`<!-- smartdesk_meta: {...} -->`) in GitHub Issues and fails over seamlessly to local SQLite on any network or auth error.
 - **Two-Stage Programmatic HITL Guardrail (AD-09)**: Combines `draft_support_ticket` + `create_support_ticket(user_confirmed=True)` backed by Google ADK `ToolContext.state`, powering both conversational confirmation and interactive Streamlit Approve/Cancel cards.
+- **Enterprise Split Cloud Architecture & Native GCP Observability (AD-11)**: Separates Vertex AI Agent Engine (managed ADK runtime) from Cloud Run (Streamlit UI) with OpenTelemetry → GCP Cloud Trace, structured JSON Cloud Logging, and optional LangSmith tracing.
+- **Eval-Driven Confidence Gate Calibration (AD-12)**: Step 6 LLM-as-a-Judge auditing identified and resolved paraphrased-query false escalations using parent-doc overlap + ChromaDB cosine similarity, achieving `1.000` Faithfulness and `1.000` Answer Relevancy.
 
 ---
 

@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-11-25T20:32:10Z",
+  "timestamp": "2026-12-05T23:36:31Z",
   "model_dense": "OpenAI text-embedding-3-small",
   "model_sparse": "BM25Okapi with suffix stemmer",
   "fusion_algorithm": "Reciprocal Rank Fusion (k=60)",
@@ -9,7 +9,7 @@
     "hit_rate_at_3_pct": 100.0,
     "mrr": 0.995,
     "escalation_recall_pct": 100.0,
-    "false_escalation_rate_pct": 3.0,
-    "avg_latency_ms": 261.91
+    "false_escalation_rate_pct": 2.0,
+    "avg_latency_ms": 210.95
   }
 }

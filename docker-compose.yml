@@ -1,0 +1,12 @@
+services:
+  smartdesk-ai:
+    build: .
+    container_name: smartdesk-ai-web
+    ports:
+      - "8501:8501"
+    env_file:
+      - .env
+    volumes:
+      - ./data/chroma_db:/app/data/chroma_db
+      - ./data:/app/data
+    restart: unless-stopped
