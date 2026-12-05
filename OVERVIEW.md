@@ -121,6 +121,46 @@ flowchart LR
 
 SmartDesk AI is structured into **five clean, decoupled architectural layers** so each concern can be tested, scaled, or swapped independently:
 
+```mermaid
+flowchart TD
+    subgraph L1 ["Layer 1: Presentation Layer (app.py, .streamlit/config.toml)"]
+        P1["Tab 1: AI Chat + HITL Approval Card"]
+        P2["Tab 2: Live Ticket Dashboard"]
+        P3["Tab 3: KB & Observability Explorer"]
+    end
+
+    subgraph L2 ["Layer 2: Orchestration & Agent Layer (src/agent/)"]
+        O1["SmartDeskAgent (Google ADK Runner + LiteLlm GPT-4o)"]
+        O2["System Prompt & SLA Policies (prompts.py)"]
+        O3["5 Typed ADK Tools + ToolContext State (tools.py)"]
+    end
+
+    subgraph L3 ["Layer 3: Knowledge & Hybrid Retrieval Layer (src/rag/)"]
+        R1["KnowledgeBaseIndexer (Dual-Chunking)"]
+        R2["HybridRetriever (ChromaDB + BM25 + RRF k=60)"]
+        R3["Calibrated Confidence Gate & Parent Doc Store"]
+    end
+
+    subgraph L4 ["Layer 4: Integration & Persistence Layer (src/ticketing/)"]
+        I1["TicketingService Resilient Facade (service.py)"]
+        I2["GitHubBackend (REST API v3 + Embedded Metadata)"]
+        I3["SQLiteBackend (Local Relational DB + Failover)"]
+    end
+
+    subgraph L5 ["Layer 5: Observability, Evaluation & Deployment (src/observability.py, tests/, deploy/)"]
+        X1["GCP Cloud Trace (OTel) + Cloud Logging + LangSmith"]
+        X2["Retrieval (118q) & LLM-as-a-Judge Generation (16q) Evals"]
+        X3["Vertex AI Agent Engine + Cloud Run Packaging"]
+    end
+
+    L1 --> L2
+    L2 --> L3
+    L2 --> L4
+    L2 -.-> L5
+    L3 -.-> L5
+    L4 -.-> L5
+```
+
 1. **Presentation Layer (`app.py`, `.streamlit/config.toml`)**
    - Renders the 3-tab Streamlit UI, sidebar identity/telemetry controls, citation badges, expandable tool-execution traces, and the interactive HITL approval card.
    - Uses `@st.cache_resource` to share read-heavy singletons (`HybridRetriever`, `TicketingService`) while isolating per-user conversational state in `st.session_state`.
@@ -257,6 +297,48 @@ sequenceDiagram
 
 SmartDesk AI uses purpose-built storage engines tailored to each data access pattern:
 
+### Hybrid RAG Knowledge & Indexing Data Flow
+
+```mermaid
+flowchart LR
+    Master[("Canonical Master JSON (kb_entries.json · 50 Policies)")] --> Chunker["Dual-Chunk Compiler (indexer.py)"]
+    Chunker -->|"Chunk 1: policy_body (50)"| Shared["100 Shared Chunks (Identical chunk_id)"]
+    Chunker -->|"Chunk 2: faq_keywords (50)"| Shared
+    Shared -->|"OpenAI text-embedding-3-small (1536-dim)"| Chroma[("ChromaDB HNSW Vector Store (data/chroma_db/)")]
+    Shared -->|"Tokenize + Suffix Stemmer"| BM25[("BM25Okapi Pickled Index (bm25_index.pkl)")]
+    Master -->|"Full Unabridged Policy Body"| DocStore[("Parent Document Store (In-Memory doc_store)")]
+    Chroma --> Fusion["RRF Fusion (k=60) + Confidence Gate"]
+    BM25 --> Fusion
+    Fusion -->|"Resolve Winning doc_id"| DocStore
+```
+
+### Ticketing Relational Schema (`SQLite` & `GitHub Issues` Logical Model)
+
+```mermaid
+erDiagram
+    TICKETS ||--o{ COMMENTS : "has"
+    TICKETS {
+        int id PK
+        string ticket_ref UK "IT-2847 / HR-1092 / GH-42"
+        string employee_email "Indexed corporate email"
+        string title
+        string description
+        string category "IT Support | HR Policies | Facilities | Security"
+        string priority "Low | Medium | High | Critical"
+        string status "Open | In Progress | Resolved | Closed"
+        string created_at "ISO-8601 UTC"
+        string updated_at "ISO-8601 UTC"
+        string url "Tracking link"
+    }
+    COMMENTS {
+        int id PK
+        string ticket_ref FK
+        string author "Technician or employee email"
+        string comment "Update note body"
+        string created_at "ISO-8601 UTC"
+    }
+```
+
 | Store | Technology & Location | Schema / Contents | Access Pattern & Production Persistence |
 | :--- | :--- | :--- | :--- |
 | **Canonical Policy Master** | JSON (`data/knowledge_base/kb_entries.json`, `deliberate_gaps.json`) | 50 policy records (`id`, `domain`, `category`, `title`, `keywords`, `content`, `sample_questions`) + 6 deliberate gaps | Read-only single source of truth; compiled into Markdown (`scripts/generate_kb.py`) and loaded into `doc_store` for parent-document retrieval. |
@@ -307,6 +389,28 @@ flowchart LR
 
 ## 9. Security & Governance
 
+```mermaid
+flowchart LR
+    Emp(["Employee"]) -->|"HTTPS + Optional IAP SSO"| Ingress["Cloud Run Ingress Boundary"]
+    Ingress -->|"GCP IAM Auth (Runtime SA)"| AgentRT["Vertex AI Agent Engine Runtime"]
+
+    subgraph SecretsVault ["Secret & Identity Boundary"]
+        WIF["GitHub Actions WIF (Keyless CI/CD)"]
+        SM["Google Secret Manager (OPENAI_API_KEY, GITHUB_TOKEN)"]
+    end
+
+    SM -.->|"Least-Privilege Secret Accessor"| AgentRT
+
+    subgraph AIGuardrails ["Defense-in-Depth AI Guardrails"]
+        AgentRT --> ConfCheck{"Zero-Hallucination Confidence Gate"}
+        ConfCheck -->|"Documented Policy"| Grounded["Cited Policy Response Only"]
+        ConfCheck -->|"Knowledge Gap"| DraftStage["Stage 1: draft_support_ticket (Validate Email & Enums)"]
+        DraftStage --> HITLGate{"Stage 2: Programmatic user_confirmed == True?"}
+        HITLGate -->|"False (Blocked in Python)"| Block["Refuse Write & Request Approval"]
+        HITLGate -->|"True (Explicit Employee Approval)"| WriteAPI["Execute Ticketing Write API"]
+    end
+```
+
 1. **Zero Hardcoded Secrets & Secret Manager Integration**
    - All API keys (`OPENAI_API_KEY`, `GITHUB_TOKEN`, `LANGSMITH_API_KEY`) are loaded strictly from environment variables. `.env`, `*.db`, and `data/chroma_db/` are excluded via `.gitignore` and `.dockerignore`.
    - In GCP, runtime credentials are stored in **Google Secret Manager** and mounted into Cloud Run and Vertex AI Agent Engine at runtime via `roles/secretmanager.secretAccessor`.
@@ -324,6 +428,27 @@ flowchart LR
 ## 10. Observability & Continuous Evaluation
 
 SmartDesk AI implements full-stack observability spanning infrastructure telemetry, distributed LLM tracing, structured operational logs, and automated quality evaluation:
+
+```mermaid
+flowchart TD
+    Turn["SmartDeskAgent Turn Execution (Google ADK)"] --> OTel["OpenTelemetry Span Exporter (src/observability.py)"]
+    Turn --> JSONLog["Structured JSON Telemetry (log_turn_telemetry)"]
+    Turn --> LS["Optional @traceable Hook (LangSmith)"]
+
+    OTel -->|"Native ADK + LLM + Tool Spans"| Trace["GCP Cloud Trace (Latency Waterfall & Token Counts)"]
+    JSONLog -->|"jsonPayload: session, tools, confidence, latency"| Logs["GCP Cloud Logging"]
+    Logs --> Alerts["GCP Cloud Monitoring (P95 Latency & Escalation Alerts)"]
+    LS --> LSDash["LangSmith Console (Prompt & Chain Replay)"]
+
+    subgraph EvalCI ["Automated Quality & Regression Pipeline"]
+        RetEval["tests/eval_retrieval.py (118 Queries: Hit@1, Hit@3, MRR)"] --> RetJSON["data/retrieval_eval_report.json"]
+        GenEval["tests/eval_generation.py (16 Queries: GPT-4o LLM Judge)"] --> GenJSON["data/generation_eval_report.json"]
+        Pytest["pytest -v (22 Unit, Live, Failover & AppTest UI Tests)"]
+    end
+
+    RetJSON --> Tab3["Streamlit Tab 3: Live Quality & Observability Explorer"]
+    GenJSON --> Tab3
+```
 
 | Pillar | Implementation | What Is Captured |
 | :--- | :--- | :--- |
