@@ -1,0 +1,726 @@
+"""
+SmartDesk AI — Enterprise IT & HR Operations Conversational Web Application.
+Multi-tab Streamlit interface powered by Google ADK (GPT-4o via LiteLLM),
+Hybrid RAG (ChromaDB + BM25 + RRF), and Dual-Backend Ticketing (GitHub Issues + SQLite).
+"""
+
+import json
+import os
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List
+
+import streamlit as st
+from dotenv import load_dotenv
+
+from src.agent import SmartDeskAgent, SmartDeskResponse, is_langsmith_enabled
+from src.rag.hybrid_retriever import HybridRetriever
+from src.ticketing.models import TicketPriority, TicketStatus
+from src.ticketing.service import TicketingService
+
+load_dotenv()
+
+BASE_DIR = Path(__file__).resolve().parent
+KB_PATH = BASE_DIR / "data" / "knowledge_base" / "kb_entries.json"
+GAPS_PATH = BASE_DIR / "data" / "knowledge_base" / "deliberate_gaps.json"
+EVAL_REPORT_PATH = BASE_DIR / "data" / "retrieval_eval_report.json"
+
+# =============================================================================
+# Page Configuration & Enterprise Styling
+# =============================================================================
+
+st.set_page_config(
+    page_title="SmartDesk AI | NovaTech IT & HR Operations",
+    page_icon="🛡️",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+CUSTOM_CSS = """
+<style>
+    .block-container {
+        padding-top: 1.5rem;
+        padding-bottom: 2rem;
+    }
+    .brand-header {
+        background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 60%, #2563EB 100%);
+        color: #FFFFFF;
+        padding: 1.25rem 1.5rem;
+        border-radius: 12px;
+        margin-bottom: 1.25rem;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+    }
+    .brand-header h1 {
+        margin: 0;
+        font-size: 1.65rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #FFFFFF;
+    }
+    .brand-header p {
+        margin: 0.35rem 0 0 0;
+        font-size: 0.92rem;
+        color: #DBEAFE;
+    }
+    .citation-pill {
+        display: inline-block;
+        background-color: #EFF6FF;
+        color: #1D4ED8;
+        border: 1px solid #BFDBFE;
+        border-radius: 999px;
+        padding: 0.2rem 0.65rem;
+        font-size: 0.78rem;
+        font-weight: 600;
+        margin-right: 0.4rem;
+        margin-top: 0.35rem;
+    }
+    .status-pill {
+        display: inline-block;
+        padding: 0.18rem 0.6rem;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 600;
+    }
+    .status-open { background: #DBEAFE; color: #1E40AF; }
+    .status-in-progress { background: #FEF3C7; color: #92400E; }
+    .status-resolved { background: #D1FAE5; color: #065F46; }
+    .status-closed { background: #E2E8F0; color: #334155; }
+    .prio-critical { background: #FEE2E2; color: #991B1B; }
+    .prio-high { background: #FFEDD5; color: #9A3412; }
+    .prio-medium { background: #E0F2FE; color: #075985; }
+    .prio-low { background: #F1F5F9; color: #475569; }
+    .hitl-card {
+        background: #FFFBEB;
+        border: 1.5px solid #F59E0B;
+        border-radius: 10px;
+        padding: 1rem 1.2rem;
+        margin: 0.75rem 0 1rem 0;
+    }
+    .hitl-card h4 {
+        margin: 0 0 0.5rem 0;
+        color: #92400E;
+    }
+    .ticket-success-card {
+        background: #ECFDF5;
+        border: 1.5px solid #10B981;
+        border-radius: 10px;
+        padding: 0.9rem 1.15rem;
+        margin-top: 0.6rem;
+    }
+    .meta-caption {
+        font-size: 0.78rem;
+        color: #64748B;
+        margin-top: 0.25rem;
+    }
+</style>
+"""
+st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+
+
+# =============================================================================
+# Cached Core Services & Static Data Loaders
+# =============================================================================
+
+@st.cache_resource(show_spinner="Initializing Hybrid RAG Retriever (ChromaDB + BM25)...")
+def get_retriever() -> HybridRetriever:
+    return HybridRetriever()
+
+
+@st.cache_resource(show_spinner="Connecting Ticketing Service...")
+def get_ticketing_service() -> TicketingService:
+    return TicketingService()
+
+
+@st.cache_data
+def load_kb_entries() -> List[Dict[str, Any]]:
+    if KB_PATH.exists():
+        with open(KB_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return []
+
+
+@st.cache_data
+def load_deliberate_gaps() -> List[Dict[str, Any]]:
+    if GAPS_PATH.exists():
+        with open(GAPS_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return []
+
+
+@st.cache_data
+def load_eval_report() -> Dict[str, Any]:
+    if EVAL_REPORT_PATH.exists():
+        with open(EVAL_REPORT_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+# =============================================================================
+# Session State Initialization
+# =============================================================================
+
+def init_session_state() -> None:
+    if "session_id" not in st.session_state:
+        st.session_state.session_id = f"web_{uuid.uuid4().hex[:10]}"
+
+    if "agent" not in st.session_state:
+        agent = SmartDeskAgent(
+            retriever=get_retriever(),
+            ticketing=get_ticketing_service(),
+        )
+        agent.create_session(session_id=st.session_state.session_id)
+        st.session_state.agent = agent
+
+    if "messages" not in st.session_state:
+        st.session_state.messages = [
+            {
+                "role": "assistant",
+                "content": (
+                    "Hello! I'm **SmartDesk AI**, NovaTech Solutions' IT & HR Operations Assistant. "
+                    "I can help you with:\n\n"
+                    "- **Instant Policy Answers**: VPN, MFA, PTO, sick leave, WFH rules, expenses, onboarding, and payroll.\n"
+                    "- **Support Ticket Creation**: Escalating hardware, facilities, security, or complex requests with your explicit confirmation.\n"
+                    "- **Live Ticket Tracking**: Checking updates and technician notes on your existing tickets.\n\n"
+                    "How can I help you today?"
+                ),
+                "sources": [],
+                "tool_calls": [],
+                "confidence": None,
+                "latency_ms": None,
+                "created_ticket": None,
+            }
+        ]
+
+    if "queued_prompt" not in st.session_state:
+        st.session_state.queued_prompt = None
+
+    if "sidebar_email" not in st.session_state:
+        st.session_state.sidebar_email = ""
+
+
+def append_agent_response(resp: SmartDeskResponse) -> None:
+    st.session_state.messages.append(
+        {
+            "role": "assistant",
+            "content": resp.text,
+            "sources": resp.sources,
+            "tool_calls": resp.tool_calls,
+            "confidence": resp.confidence,
+            "latency_ms": resp.latency_ms,
+            "created_ticket": resp.created_ticket,
+            "escalation_needed": resp.escalation_needed,
+        }
+    )
+    if resp.employee_email and not st.session_state.sidebar_email:
+        st.session_state.sidebar_email = resp.employee_email
+
+
+def handle_user_message(prompt_text: str) -> None:
+    prompt_clean = prompt_text.strip()
+    if not prompt_clean:
+        return
+    st.session_state.messages.append({"role": "user", "content": prompt_clean})
+    agent: SmartDeskAgent = st.session_state.agent
+    with st.spinner("SmartDesk AI is thinking..."):
+        resp = agent.chat(
+            message=prompt_clean,
+            session_id=st.session_state.session_id,
+            employee_email=st.session_state.sidebar_email,
+        )
+    append_agent_response(resp)
+
+
+def render_status_pill(status: str) -> str:
+    low = status.lower()
+    if "progress" in low:
+        cls = "status-in-progress"
+    elif "resolv" in low:
+        cls = "status-resolved"
+    elif "clos" in low:
+        cls = "status-closed"
+    else:
+        cls = "status-open"
+    return f'<span class="status-pill {cls}">{status}</span>'
+
+
+def render_priority_pill(priority: str) -> str:
+    low = priority.lower()
+    if "crit" in low:
+        cls = "prio-critical"
+    elif "high" in low:
+        cls = "prio-high"
+    elif "low" in low:
+        cls = "prio-low"
+    else:
+        cls = "prio-medium"
+    return f'<span class="status-pill {cls}">{priority}</span>'
+
+
+# =============================================================================
+# Initialize Application
+# =============================================================================
+
+init_session_state()
+retriever = get_retriever()
+ticketing = get_ticketing_service()
+agent: SmartDeskAgent = st.session_state.agent
+kb_entries = load_kb_entries()
+deliberate_gaps = load_deliberate_gaps()
+eval_report = load_eval_report()
+
+
+# =============================================================================
+# Sidebar — Session Controls, Quick Prompts & System Telemetry
+# =============================================================================
+
+with st.sidebar:
+    st.markdown("### 🛡️ SmartDesk AI")
+    st.caption("NovaTech Solutions · IT & HR Operations")
+    st.divider()
+
+    # Employee identity / session memory
+    st.markdown("#### 👤 Employee Session")
+    current_state = agent.get_session_state(session_id=st.session_state.session_id)
+    remembered_email = current_state.get("employee_email", "")
+
+    email_input = st.text_input(
+        "Corporate Email (optional)",
+        value=st.session_state.sidebar_email or remembered_email,
+        placeholder="jane.doe@novatech.com",
+        help="Pre-set your email for session memory, or leave blank and share it naturally in chat.",
+    )
+    if email_input.strip().lower() != (remembered_email or "").lower():
+        st.session_state.sidebar_email = email_input.strip().lower()
+        if st.session_state.sidebar_email:
+            agent.set_employee_email(
+                email=st.session_state.sidebar_email,
+                session_id=st.session_state.session_id,
+            )
+
+    if st.button("🔄 New Conversation", use_container_width=True):
+        st.session_state.session_id = f"web_{uuid.uuid4().hex[:10]}"
+        agent.create_session(
+            session_id=st.session_state.session_id,
+            employee_email=st.session_state.sidebar_email,
+        )
+        st.session_state.messages = [st.session_state.messages[0]]
+        st.rerun()
+
+    st.divider()
+
+    # Quick interactive demo prompts
+    st.markdown("#### ⚡ Quick Demo Prompts")
+    demo_prompts = [
+        ("📘 PTO & Carryover Policy", "How many days of annual PTO do we get and how many can carry over?"),
+        ("🔐 GlobalProtect VPN Setup", "How do I connect to the corporate VPN and what is the portal address?"),
+        ("🚨 Hardware Gap (HITL Ticket)", "My laptop screen has been flickering nonstop since this morning and I can't work. My email is jane.doe@novatech.com."),
+        ("🎫 Check My Tickets (Flow C)", "Can you check the status of my open support tickets? My email is jane.doe@novatech.com."),
+    ]
+    for label, prompt_text in demo_prompts:
+        if st.button(label, use_container_width=True):
+            st.session_state.queued_prompt = prompt_text
+            st.rerun()
+
+    st.divider()
+
+    # System Telemetry & Health Indicators
+    st.markdown("#### 📡 System Status")
+    has_openai = bool(os.getenv("OPENAI_API_KEY") and not os.getenv("OPENAI_API_KEY", "").startswith("mock_"))
+    langsmith_active = is_langsmith_enabled()
+
+    st.markdown(f"- **Agent Engine**: `Google ADK + LiteLLM`")
+    st.markdown(f"- **LLM Model**: `{agent.model_name}` {'🟢' if has_openai else '🟠'}")
+    st.markdown(f"- **RAG Index**: `{len(kb_entries)} policies` (ChromaDB + BM25)")
+    st.markdown(f"- **Ticketing**: `{'GitHub + SQLite' if ticketing.is_github_active else 'Local SQLite'}`")
+    st.markdown(f"- **LangSmith**: {'🟢 Active' if langsmith_active else '⚪ Standby (set LANGSMITH_API_KEY)'}")
+
+
+# =============================================================================
+# Main Header & Multi-Tab Navigation
+# =============================================================================
+
+st.markdown(
+    """
+    <div class="brand-header">
+        <h1>🛡️ SmartDesk AI — Enterprise IT & HR Operations Agent</h1>
+        <p>Grounded Hybrid RAG Policy Resolution · Human-in-the-Loop Support Ticketing · Real-Time Status Tracking</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+tab_chat, tab_tickets, tab_kb = st.tabs(
+    [
+        "💬 SmartDesk AI Assistant",
+        "🎫 Ticket Management Dashboard",
+        "📚 Knowledge Base & Observability Explorer",
+    ]
+)
+
+
+# =============================================================================
+# TAB 1: SmartDesk AI Conversational Assistant + Interactive HITL Card
+# =============================================================================
+
+with tab_chat:
+    # Process any queued quick-demo prompt first
+    if st.session_state.queued_prompt:
+        q = st.session_state.queued_prompt
+        st.session_state.queued_prompt = None
+        handle_user_message(q)
+
+    # Render chat history
+    for idx, msg in enumerate(st.session_state.messages):
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+
+            if msg["role"] == "assistant":
+                # Render verified source citation pills
+                sources = msg.get("sources") or []
+                if sources:
+                    pills_html = "".join(
+                        f'<span class="citation-pill">📄 {s["doc_id"]} · {s["title"]}</span>'
+                        for s in sources
+                    )
+                    st.markdown(pills_html, unsafe_allow_html=True)
+
+                # Render ticket created celebration banner
+                created = msg.get("created_ticket")
+                if created:
+                    st.markdown(
+                        f"""
+                        <div class="ticket-success-card">
+                            <strong>✅ Support Ticket Created: {created.get('ticket_id')}</strong><br/>
+                            <span style="font-size:0.88rem;">
+                                <strong>Category:</strong> {created.get('category')} &nbsp;|&nbsp;
+                                <strong>Priority:</strong> {created.get('priority')} &nbsp;|&nbsp;
+                                <strong>Backend:</strong> {created.get('backend', 'sqlite').upper()}
+                            </span><br/>
+                            <span style="font-size:0.84rem; color:#065F46;">
+                                SLA: {created.get('sla_guidance', '')}
+                            </span>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                # Render collapsible tool/observability trace
+                tool_calls = msg.get("tool_calls") or []
+                latency_ms = msg.get("latency_ms")
+                confidence = msg.get("confidence")
+                if tool_calls or latency_ms is not None:
+                    meta_parts = []
+                    if tool_calls:
+                        meta_parts.append("Tools: " + ", ".join(tc["name"] for tc in tool_calls))
+                    if confidence is not None:
+                        meta_parts.append(f"RAG Confidence: {confidence:.1%}")
+                    if latency_ms is not None:
+                        meta_parts.append(f"Latency: {latency_ms:.0f} ms")
+                    st.markdown(f'<div class="meta-caption">{" · ".join(meta_parts)}</div>', unsafe_allow_html=True)
+
+                    if tool_calls:
+                        with st.expander("🔍 Inspect Agent Tool Execution Trace", expanded=False):
+                            for tc_i, tc in enumerate(tool_calls, start=1):
+                                st.markdown(f"**Step {tc_i}: `{tc['name']}`**")
+                                col_a, col_b = st.columns(2)
+                                with col_a:
+                                    st.caption("Arguments")
+                                    st.json(tc.get("args", {}))
+                                with col_b:
+                                    st.caption("Tool Output Summary")
+                                    resp_preview = dict(tc.get("response") or {})
+                                    if "context" in resp_preview and len(str(resp_preview["context"])) > 350:
+                                        resp_preview["context"] = str(resp_preview["context"])[:350] + "... [truncated]"
+                                    st.json(resp_preview)
+
+    # Interactive Human-in-the-Loop (HITL) Confirmation Card
+    live_state = agent.get_session_state(session_id=st.session_state.session_id)
+    pending_draft = live_state.get("pending_ticket_draft")
+    if pending_draft:
+        st.markdown(
+            f"""
+            <div class="hitl-card">
+                <h4>⚠️ Human-in-the-Loop Confirmation Required</h4>
+                <p style="margin:0 0 0.5rem 0; font-size:0.9rem;">
+                    Please review the drafted support ticket details below before SmartDesk AI submits it:
+                </p>
+                <ul style="margin:0; padding-left:1.25rem; font-size:0.9rem;">
+                    <li><strong>Employee Email:</strong> <code>{pending_draft.get('employee_email', '')}</code></li>
+                    <li><strong>Title:</strong> {pending_draft.get('title', '')}</li>
+                    <li><strong>Category:</strong> {pending_draft.get('category', '')} &nbsp;|&nbsp; <strong>Priority:</strong> {pending_draft.get('priority', '')}</li>
+                    <li><strong>Description:</strong> {pending_draft.get('description', '')}</li>
+                    <li><strong>Expected SLA:</strong> {pending_draft.get('sla_guidance', '')}</li>
+                </ul>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        btn_col1, btn_col2, _ = st.columns([1.4, 1.1, 3.5])
+        with btn_col1:
+            if st.button("✅ Confirm & Submit Ticket", type="primary", use_container_width=True):
+                st.session_state.messages.append(
+                    {"role": "user", "content": "✅ Confirmed — please submit this support ticket."}
+                )
+                with st.spinner("Submitting confirmed ticket..."):
+                    resp = agent.confirm_pending_ticket(session_id=st.session_state.session_id)
+                append_agent_response(resp)
+                st.rerun()
+        with btn_col2:
+            if st.button("❌ Cancel Draft", use_container_width=True):
+                st.session_state.messages.append(
+                    {"role": "user", "content": "❌ Cancel this ticket draft."}
+                )
+                with st.spinner("Cancelling draft..."):
+                    resp = agent.cancel_pending_ticket(session_id=st.session_state.session_id)
+                append_agent_response(resp)
+                st.rerun()
+
+    # Main chat input
+    user_input = st.chat_input("Ask an IT, HR, Onboarding, or Payroll question — or check your ticket status...")
+    if user_input:
+        handle_user_message(user_input)
+        st.rerun()
+
+
+# =============================================================================
+# TAB 2: Live Ticket Management Dashboard
+# =============================================================================
+
+with tab_tickets:
+    header_col, refresh_col = st.columns([5, 1])
+    with header_col:
+        st.subheader("🎫 Enterprise Support Ticket Tracker")
+        st.caption(f"Active Backend: **{ticketing.get_backend_status()}**")
+    with refresh_col:
+        if st.button("🔄 Refresh", key="refresh_tickets", use_container_width=True):
+            st.rerun()
+
+    all_tickets = ticketing.list_all_tickets(limit=100)
+
+    # Top KPI strip
+    total_cnt = len(all_tickets)
+    open_cnt = sum(1 for t in all_tickets if t.status == TicketStatus.OPEN.value)
+    in_prog_cnt = sum(1 for t in all_tickets if t.status == TicketStatus.IN_PROGRESS.value)
+    urgent_cnt = sum(
+        1
+        for t in all_tickets
+        if t.priority in (TicketPriority.HIGH.value, TicketPriority.CRITICAL.value)
+    )
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Total Tickets", total_cnt)
+    k2.metric("Open", open_cnt)
+    k3.metric("In Progress", in_prog_cnt)
+    k4.metric("High / Critical", urgent_cnt)
+
+    st.divider()
+
+    # Filter bar
+    f_col1, f_col2, f_col3 = st.columns([2.5, 1.2, 1.2])
+    query_ticket_id = st.query_params.get("id", "")
+    with f_col1:
+        search_filter = st.text_input(
+            "Filter by Ticket ID, Email, or Title",
+            value=query_ticket_id,
+            placeholder="e.g., IT-2847 or jane.doe@novatech.com",
+        )
+    with f_col2:
+        status_filter = st.selectbox(
+            "Status",
+            ["All", "Open", "In Progress", "Resolved", "Closed"],
+        )
+    with f_col3:
+        priority_filter = st.selectbox(
+            "Priority",
+            ["All", "Critical", "High", "Medium", "Low"],
+        )
+
+    filtered = []
+    q_low = search_filter.strip().lower()
+    for t in all_tickets:
+        if status_filter != "All" and t.status != status_filter:
+            continue
+        if priority_filter != "All" and t.priority != priority_filter:
+            continue
+        if q_low and not (
+            q_low in t.ticket_id.lower()
+            or q_low in t.employee_email.lower()
+            or q_low in t.title.lower()
+        ):
+            continue
+        filtered.append(t)
+
+    if not filtered:
+        st.info("No tickets match the current filters.")
+    else:
+        for t in filtered:
+            expanded_default = bool(query_ticket_id and query_ticket_id.upper() == t.ticket_id.upper())
+            with st.expander(
+                f"**{t.ticket_id}** — {t.title}  |  `{t.employee_email}`  |  {t.status} ({t.priority})",
+                expanded=expanded_default,
+            ):
+                meta_l, meta_r = st.columns([3, 1.5])
+                with meta_l:
+                    st.markdown(
+                        f"{render_status_pill(t.status)} &nbsp; {render_priority_pill(t.priority)} &nbsp; "
+                        f"<span class='citation-pill'>{t.category}</span> &nbsp; "
+                        f"<span class='meta-caption'>Backend: <code>{t.backend}</code></span>",
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown(f"**Employee:** `{t.employee_email}`")
+                    st.markdown("**Description:**")
+                    st.write(t.description)
+                with meta_r:
+                    st.caption(f"Created: {t.created_at[:19].replace('T', ' ')} UTC")
+                    st.caption(f"Updated: {t.updated_at[:19].replace('T', ' ')} UTC")
+                    if t.url.startswith("http"):
+                        st.markdown(f"[Open Ticket Link]({t.url})")
+
+                st.markdown("---")
+                st.markdown(f"**Technician & Activity Comments ({len(t.comments)})**")
+                if not t.comments:
+                    st.caption("No comments yet.")
+                else:
+                    for c in t.comments:
+                        st.markdown(
+                            f"> **{c.author}** · _{c.created_at[:19].replace('T', ' ')} UTC_  \n> {c.comment}"
+                        )
+
+                # Inline Add Comment form
+                with st.form(key=f"comment_form_{t.ticket_id}", clear_on_submit=True):
+                    c_col1, c_col2 = st.columns([1.3, 3.2])
+                    with c_col1:
+                        author_name = st.text_input("Author", value="IT Service Desk", key=f"author_{t.ticket_id}")
+                    with c_col2:
+                        note_text = st.text_input(
+                            "Add update / comment",
+                            placeholder="Enter technician update or follow-up note...",
+                            key=f"note_{t.ticket_id}",
+                        )
+                    submitted = st.form_submit_button("💬 Post Comment")
+                    if submitted and note_text.strip():
+                        ok = ticketing.add_comment(
+                            ticket_id=t.ticket_id,
+                            author=author_name.strip() or "Support Staff",
+                            comment=note_text.strip(),
+                        )
+                        if ok:
+                            st.success(f"Comment added to {t.ticket_id}.")
+                            st.rerun()
+                        else:
+                            st.error("Failed to post comment.")
+
+
+# =============================================================================
+# TAB 3: Knowledge Base & Observability Explorer
+# =============================================================================
+
+with tab_kb:
+    st.subheader("📚 Hybrid RAG Knowledge Base & Observability Explorer")
+
+    # Retrieval Benchmark KPIs from Step 2 Report
+    if eval_report and "metrics" in eval_report:
+        m = eval_report["metrics"]
+        st.markdown("#### 📊 Verified Retrieval Benchmark (118 Ground-Truth Queries)")
+        b1, b2, b3, b4, b5 = st.columns(5)
+        b1.metric("Hit Rate @ 1", f"{m.get('hit_rate_at_1_pct', 0):.1f}%")
+        b2.metric("Hit Rate @ 3", f"{m.get('hit_rate_at_3_pct', 0):.1f}%")
+        b3.metric("MRR", f"{m.get('mrr', 0):.3f}")
+        b4.metric("Gap Escalation Recall", f"{m.get('escalation_recall_pct', 0):.1f}%")
+        b5.metric("Avg Retrieval Latency", f"{m.get('avg_latency_ms', 0):.0f} ms")
+        st.caption(
+            f"Dense: `{eval_report.get('model_dense')}` · "
+            f"Sparse: `{eval_report.get('model_sparse')}` · "
+            f"Fusion: `{eval_report.get('fusion_algorithm')}`"
+        )
+        st.divider()
+
+    # Live Hybrid Search Inspector
+    st.markdown("#### 🔎 Live Hybrid Search & Confidence Gate Sandbox")
+    s_col1, s_col2 = st.columns([4, 1])
+    with s_col1:
+        sandbox_query = st.text_input(
+            "Test any employee query against ChromaDB + BM25 + RRF:",
+            placeholder="e.g., How many sick leaves do we get?  OR  Can I reserve basement parking?",
+        )
+    with s_col2:
+        st.write("")
+        st.write("")
+        run_sandbox = st.button("🚀 Run Hybrid Search", use_container_width=True)
+
+    if run_sandbox and sandbox_query.strip():
+        res = retriever.retrieve(query=sandbox_query.strip(), top_n=3)
+        c_col1, c_col2, c_col3 = st.columns(3)
+        c_col1.metric("Normalized Confidence", f"{res.confidence:.1%}")
+        c_col2.metric(
+            "Gate Decision",
+            "🚨 Escalate to Ticket" if res.escalation_needed else "✅ Answer from KB",
+        )
+        c_col3.metric("Suggested Domain", res.suggested_category)
+        st.progress(min(max(res.confidence, 0.0), 1.0))
+
+        if res.chunks:
+            st.markdown("**Top Ranked Chunks (RRF Fusion):**")
+            for rank_i, ch in enumerate(res.chunks, start=1):
+                with st.expander(
+                    f"#{rank_i} · **{ch.doc_id}** — {ch.title}  (RRF Score: `{ch.score:.4f}` | "
+                    f"Dense Rank: `{ch.dense_rank}` | BM25 Rank: `{ch.sparse_rank}`)",
+                    expanded=(rank_i == 1),
+                ):
+                    st.caption(f"Domain: {ch.domain} · Category: {ch.category} · Chunk ID: {ch.chunk_id}")
+                    st.write(ch.text)
+
+    st.divider()
+
+    # Browse all 50 policies
+    st.markdown(f"#### 📖 Policy Directory ({len(kb_entries)} Indexed Policies)")
+    domains = ["All"] + sorted({e["domain"] for e in kb_entries})
+    d_col1, d_col2 = st.columns([1.5, 3])
+    with d_col1:
+        selected_domain = st.selectbox("Filter by Domain", domains)
+    with d_col2:
+        kb_keyword = st.text_input("Search policy titles or keywords", placeholder="e.g., VPN, 401(k), Concur, PTO...")
+
+    kw_low = kb_keyword.strip().lower()
+    matching_policies = [
+        e
+        for e in kb_entries
+        if (selected_domain == "All" or e["domain"] == selected_domain)
+        and (
+            not kw_low
+            or kw_low in e["title"].lower()
+            or kw_low in e["id"].lower()
+            or kw_low in e["content"].lower()
+            or any(kw_low in k.lower() for k in e.get("keywords", []))
+        )
+    ]
+
+    st.caption(f"Showing {len(matching_policies)} of {len(kb_entries)} policies")
+    for entry in matching_policies:
+        with st.expander(f"**{entry['id']}** · {entry['title']}  — _{entry['domain']}_"):
+            st.caption(f"Category: {entry['category']} · Keywords: {', '.join(entry.get('keywords', []))}")
+            st.write(entry["content"])
+            if entry.get("sample_questions"):
+                st.markdown("**Sample Employee Questions:**")
+                for sq in entry["sample_questions"]:
+                    st.markdown(f"- *{sq}*")
+
+    st.divider()
+
+    # Deliberate Escalation Gaps Reference
+    with st.expander(f"🚨 Engineered Deliberate Knowledge Gaps ({len(deliberate_gaps)} Escalation Scenarios)", expanded=False):
+        st.caption(
+            "These scenarios are intentionally excluded from the policy base to verify zero-hallucination "
+            "detection and deterministic escalation into Human-in-the-Loop ticket creation."
+        )
+        for gap in deliberate_gaps:
+            st.markdown(
+                f"**{gap.get('gap_id', '')} · {gap.get('category', 'Gap')}** "
+                f"→ Escalate to `{gap.get('expected_category', gap.get('domain', 'Support'))}` "
+                f"(Default Priority: `{gap.get('expected_priority', 'Medium')}`)"
+            )
+            if gap.get("reason"):
+                st.caption(gap["reason"])
+            triggers = gap.get("trigger_queries") or []
+            if triggers:
+                st.markdown("Sample trigger queries: " + " · ".join(f'*"{q}"*' for q in triggers))

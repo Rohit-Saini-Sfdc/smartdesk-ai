@@ -288,6 +288,41 @@ This document tracks our chronological progress, architectural decisions, techni
   .venv/bin/pytest tests/test_agent.py -v
   ```
 
+### Milestone 6: Step 5 — Streamlit Multi-Tab Web Application
+- **Date**: 2026-12-05
+- **Overview & User Experience Design**:
+  - Built an enterprise-grade, multi-tab Streamlit web application ([`app.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/app.py)) with custom styling and a crisp light-slate corporate theme ([`.streamlit/config.toml`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/.streamlit/config.toml)).
+  - Uses `@st.cache_resource` for singleton initialization of `HybridRetriever` and `TicketingService`, keeping UI interactions fast without reloading ChromaDB or BM25 indexes across page reruns, while binding each browser session to an isolated `SmartDeskAgent` session ID.
+
+- **Application Tabs & Interactive Capabilities**:
+  - **Sidebar — Employee Session & Live Telemetry**:
+    - Corporate email input synced directly into ADK session memory (`agent.set_employee_email`).
+    - 1-click Quick Demo Prompts covering all 3 operational flows (Policy Q&A, VPN setup, Hardware Escalation + HITL Ticket, and Live Ticket Status Lookup).
+    - Real-time system telemetry (Google ADK + LiteLLM model, ChromaDB/BM25 policy count, active ticketing backend, and LangSmith tracing status) plus a **New Conversation** reset button.
+  - **Tab 1 — 💬 SmartDesk AI Assistant**:
+    - Full multi-turn conversational chat interface with verified **Source Citation Pills** (e.g. `📄 HR-01 · Annual Paid Time Off`), turn latency and RAG confidence captions, and an expandable **Agent Tool Execution Trace** inspector.
+    - **Interactive Human-in-the-Loop (HITL) Confirmation Card**: Automatically renders whenever ADK session state holds an active `pending_ticket_draft`, displaying Employee Email, Title, Category, Priority, Description, and SLA guidance alongside **`✅ Confirm & Submit Ticket`** and **`❌ Cancel Draft`** action buttons synchronized directly with `agent.confirm_pending_ticket()` / `agent.cancel_pending_ticket()`.
+    - Displays a green Ticket Created Confirmation Card with Ticket ID, Category, Priority, Backend, and SLA guidance upon submission.
+  - **Tab 2 — 🎫 Ticket Management Dashboard**:
+    - Live KPI bar (Total, Open, In Progress, High/Critical tickets), search & filter controls (by Ticket ID, Email, Title, Status, Priority), and URL query parameter support (`?tab=tickets&id=IT-2847`).
+    - Expandable ticket cards showing color-coded Status & Priority pills, full description, chronological technician comment threads, and an inline **Post Comment** form wired directly to `TicketingService.add_comment()`.
+  - **Tab 3 — 📚 Knowledge Base & Observability Explorer**:
+    - Displays the Step 2 quantitative retrieval benchmark scorecard loaded from `data/retrieval_eval_report.json` (99.0% Hit@1, 100.0% Hit@3, 0.995 MRR, 100.0% Gap Escalation Recall, 261.91 ms avg latency).
+    - **Live Hybrid Search & Confidence Gate Sandbox**: Interactive query tester displaying real-time normalized confidence bar, Gate Decision (`Answer from KB` vs `Escalate to Ticket`), ChromaDB dense rank, BM25 sparse rank, and fused RRF score.
+    - Searchable, domain-filterable directory of all 50 policies plus a reference expander for all 6 engineered deliberate escalation gaps.
+
+- **Verification Results ([`tests/test_ui.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/tests/test_ui.py))**:
+  - Verified headless app initialization, 3-tab rendering, KPI metrics, policy directory loading, and interactive Tab 3 Hybrid Search Sandbox execution via Streamlit's `AppTest` framework (`2 / 2` passing in `2.82s`).
+
+- **Commands Executed in Step 5**:
+  ```bash
+  # Run automated headless Streamlit UI tests
+  .venv/bin/pytest tests/test_ui.py -v
+
+  # Launch the interactive web app locally
+  .venv/bin/streamlit run app.py
+  ```
+
 ---
 
 ## 3. Architecture & Design Decisions Log
@@ -303,6 +338,7 @@ This document tracks our chronological progress, architectural decisions, techni
 | **AD-07** | Dual-Chunking & Parent Document Retrieval | Search Anchoring (Chunk 2) + Full Parent Document Resolution | Solves the Query-Document Asymmetry problem. Chunk 2 indexes employee questions, synonyms, and acronyms to act as a high-precision search anchor, while the retriever automatically resolves to 100% of the complete policy body (`doc_store`) when formatting context for the LLM. |
 | **AD-08** | Ticketing Resiliency & Metadata Embedding | Dual-Backend Facade + Embedded HTML JSON Comments | Decouples agent tools from external API availability. Injecting `<!-- smartdesk_meta: {...} -->` into GitHub issues allows lossless storage of enterprise metadata (employee corporate email, category, priority) directly inside standard GitHub issue threads without requiring external database synchronization. |
 | **AD-09** | Two-Stage Programmatic HITL & ADK Session State | `draft_support_ticket` + `create_support_ticket(user_confirmed)` backed by `ToolContext.state` | Combines prompt instructions with a hard Python guardrail preventing accidental ticket writes when `user_confirmed=False`. Storing `pending_ticket_draft`, `employee_email`, and `last_retrieval` inside ADK's official session state enables both conversational approval and interactive Streamlit UI confirmation cards without desynchronizing agent memory. |
+| **AD-10** | Streamlit Resource Caching & Headless UI Testing | `@st.cache_resource` Singletons + `streamlit.testing.v1.AppTest` | Prevents expensive ChromaDB/BM25 reloads on every UI rerun while keeping per-user ADK sessions isolated in `st.session_state`. Headless `AppTest` automation verifies UI health and interactive search widgets directly within CI/pytest. |
 
 ---
 
@@ -312,8 +348,8 @@ This document tracks our chronological progress, architectural decisions, techni
 - [x] **Step 2: Build Hybrid RAG Pipeline & Retrieval Evaluation** (Complete — 99% Hit@1, 100% Hit@3, 0.995 MRR)
 - [x] **Step 3: Implement Ticketing Service Adapter** (Complete — GitHub Issues + SQLite fallback, 7/7 tests passed)
 - [x] **Step 4: Build Google ADK Multi-Tool Agent (GPT-4o via LiteLLM)** (Complete — 5 ADK tools, programmatic HITL gate, 9/9 unit & live tests passed)
-- [ ] **Step 5: Develop Streamlit Multi-Tab Application** *(Next)*
-- [ ] **Step 6: End-to-End Evaluation & Testing Suite (ToDo Tasks)**:
+- [x] **Step 5: Develop Streamlit Multi-Tab Application** (Complete — 3 tabs, interactive HITL confirmation cards, live Hybrid Search sandbox, 2/2 AppTest UI tests passed)
+- [ ] **Step 6: End-to-End Evaluation & Testing Suite (ToDo Tasks)** *(Next)*:
   - [ ] *Generation Evaluation (Ragas / LangSmith)*: Measure **Faithfulness (Grounding / Zero-Hallucination)** and **Answer Relevancy** on LLM-generated answers.
   - [ ] *LangSmith Tracing Verification*: Confirm all multi-turn execution traces, latency, and token consumption are recorded in the LangSmith dashboard.
   - [ ] *Integration Tests (Pytest)*: Test end-to-end multi-turn flows (KB answer, ticket creation with HITL confirmation, and ticket status lookup).
