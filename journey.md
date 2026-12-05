@@ -252,6 +252,42 @@ This document tracks our chronological progress, architectural decisions, techni
   .venv/bin/pytest tests/test_ticketing.py -v
   ```
 
+### Milestone 5: Step 4 — Google ADK Multi-Tool Agent Orchestration
+- **Date**: 2026-12-05
+- **Overview & Architectural Intent**:
+  - Connects the Hybrid RAG Retriever (Step 2) and Dual-Backend Ticketing Service (Step 3) into a stateful, multi-turn enterprise conversational agent powered by **Google ADK (`google-adk` v2.15.1)** and **OpenAI GPT-4o** via `LiteLlm(model="openai/gpt-4o")`.
+  - Rather than relying purely on prompt engineering for safety-critical write operations, we implemented **defense-in-depth**: both the system prompt AND programmatic Python tool guardrails enforce Human-in-the-Loop (HITL) pre-submission confirmation.
+
+- **Component Implementation Details**:
+  - **Enterprise System Instructions & SLA Matrix ([`src/agent/prompts.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/src/agent/prompts.py))**:
+    - Enforces mandatory `search_knowledge_base` invocation for all company policy inquiries, exact numerical quoting, and `[Source: <DOC_ID> — <Title>]` citations.
+    - Defines strict zero-hallucination escalation rules, empathetic corporate tone, multi-turn session memory behavior, and SLA target response guidance (`Critical`: 15 min, `High`: 2 business hours, `Medium`: 1 business day, `Low`: 2 business days).
+  - **Dependency-Injected ADK Toolset ([`src/agent/tools.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/src/agent/tools.py))**:
+    - `SmartDeskTools` injects `HybridRetriever` and `TicketingService` and binds five strongly-typed Google ADK tools leveraging `ToolContext` for automatic session state management (automatically hidden from LLM schemas by ADK):
+      1. `search_knowledge_base(query, top_k=3)`: Runs Hybrid RAG (`top_n`), deduplicates citations, persists `last_retrieval` into ADK session state for UI rendering and evaluation, and returns escalation guidance if below confidence threshold.
+      2. `draft_support_ticket(title, description, category, priority, employee_email)`: Validates corporate email, normalizes categories/priorities to canonical enums, remembers `employee_email` across turns, and persists `pending_ticket_draft` in session state for interactive HITL confirmation.
+      3. `create_support_ticket(..., user_confirmed=False)`: Enforces a **programmatic HITL guardrail** — refuses execution (`status: "confirmation_required"`) unless `user_confirmed=True` after explicit employee approval. Upon creation, clears `pending_ticket_draft`, persists `last_created_ticket`, and returns reference ID, tracking URL, and SLA guidance.
+      4. `check_ticket_status(employee_email, ticket_id)`: Supports lookup by specific ID or email (automatically recalling `employee_email` from session memory), returning live status and technician comments.
+      5. `add_ticket_comment(ticket_id, comment, employee_email)`: Allows employees to append follow-up notes to open tickets.
+  - **Google ADK Runner & Session Controller ([`src/agent/agent.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/src/agent/agent.py))**:
+    - `SmartDeskAgent` wraps `Agent` (`LlmAgent`), `Runner`, and `InMemorySessionService` with clean async state updates via official ADK `EventActions(state_delta=...)` (zero deprecation warnings).
+    - Returns rich `SmartDeskResponse` objects capturing final text, `tool_calls` trace, `sources`, `retrieved_context`, `confidence`, `escalation_needed`, `pending_ticket_draft`, `created_ticket`, `employee_email`, and turn `latency_ms`.
+    - Provides `confirm_pending_ticket()` and `cancel_pending_ticket()` helpers so the upcoming Streamlit UI can render interactive Approve/Cancel buttons synchronized with ADK conversation memory.
+    - Integrates optional **LangSmith tracing** (`@traceable`) when `LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` are configured in `.env`.
+  - **Package Exports ([`src/agent/__init__.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/src/agent/__init__.py))**: Exposes `SmartDeskAgent`, `SmartDeskResponse`, `SmartDeskTools`, `create_adk_agent`, and `is_langsmith_enabled`.
+
+- **Verification Results ([`tests/test_agent.py`](file:///Users/rohitsaini/Documents/FDE/smartdesk-ai/tests/test_agent.py))**:
+  - `9 / 9` tests passing in `16.95s` (6 deterministic tool & HITL guardrail unit tests + 3 live end-to-end multi-turn GPT-4o flows):
+    - **Flow A (Live RAG Q&A)**: Confirmed `search_knowledge_base` invocation, exact quoting of 18 days PTO and 5-day carryover cap, and `HR-01` source citation.
+    - **Flow B (Live Escalation + Two-Turn HITL Ticketing)**: Confirmed Turn 1 refused silent submission on flickering laptop screen gap and presented a confirmation preview; Turn 2 created a real persisted ticket (`IT-3003`) only after explicit approval.
+    - **Flow C (Live Ticket Status Lookup)**: Confirmed `check_ticket_status` retrieval of seeded ticket `IT-2847` (`In Progress`) for `jane.doe@novatech.com` with session email retention.
+
+- **Commands Executed in Step 4**:
+  ```bash
+  # Run deterministic tool tests and live end-to-end Google ADK + GPT-4o flows
+  .venv/bin/pytest tests/test_agent.py -v
+  ```
+
 ---
 
 ## 3. Architecture & Design Decisions Log
@@ -266,6 +302,7 @@ This document tracks our chronological progress, architectural decisions, techni
 | **AD-06** | Python Packaging Strategy | Explicit `__init__.py` files at package roots | Added `src/__init__.py` and `src/rag/__init__.py` to designate directories as formal Python packages, allowing clean absolute imports throughout the application and test suites. |
 | **AD-07** | Dual-Chunking & Parent Document Retrieval | Search Anchoring (Chunk 2) + Full Parent Document Resolution | Solves the Query-Document Asymmetry problem. Chunk 2 indexes employee questions, synonyms, and acronyms to act as a high-precision search anchor, while the retriever automatically resolves to 100% of the complete policy body (`doc_store`) when formatting context for the LLM. |
 | **AD-08** | Ticketing Resiliency & Metadata Embedding | Dual-Backend Facade + Embedded HTML JSON Comments | Decouples agent tools from external API availability. Injecting `<!-- smartdesk_meta: {...} -->` into GitHub issues allows lossless storage of enterprise metadata (employee corporate email, category, priority) directly inside standard GitHub issue threads without requiring external database synchronization. |
+| **AD-09** | Two-Stage Programmatic HITL & ADK Session State | `draft_support_ticket` + `create_support_ticket(user_confirmed)` backed by `ToolContext.state` | Combines prompt instructions with a hard Python guardrail preventing accidental ticket writes when `user_confirmed=False`. Storing `pending_ticket_draft`, `employee_email`, and `last_retrieval` inside ADK's official session state enables both conversational approval and interactive Streamlit UI confirmation cards without desynchronizing agent memory. |
 
 ---
 
@@ -274,8 +311,8 @@ This document tracks our chronological progress, architectural decisions, techni
 - [x] **Step 1: Knowledge Base & Escalation Gaps Curation** (Complete)
 - [x] **Step 2: Build Hybrid RAG Pipeline & Retrieval Evaluation** (Complete — 99% Hit@1, 100% Hit@3, 0.995 MRR)
 - [x] **Step 3: Implement Ticketing Service Adapter** (Complete — GitHub Issues + SQLite fallback, 7/7 tests passed)
-- [ ] **Step 4: Build Google ADK Multi-Tool Agent (GPT-4o via LiteLLM)** *(Next)*
-- [ ] **Step 5: Develop Streamlit Multi-Tab Application**
+- [x] **Step 4: Build Google ADK Multi-Tool Agent (GPT-4o via LiteLLM)** (Complete — 5 ADK tools, programmatic HITL gate, 9/9 unit & live tests passed)
+- [ ] **Step 5: Develop Streamlit Multi-Tab Application** *(Next)*
 - [ ] **Step 6: End-to-End Evaluation & Testing Suite (ToDo Tasks)**:
   - [ ] *Generation Evaluation (Ragas / LangSmith)*: Measure **Faithfulness (Grounding / Zero-Hallucination)** and **Answer Relevancy** on LLM-generated answers.
   - [ ] *LangSmith Tracing Verification*: Confirm all multi-turn execution traces, latency, and token consumption are recorded in the LangSmith dashboard.
