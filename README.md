@@ -44,25 +44,43 @@ flowchart TD
     subgraph CoreAgent [Google Agent Development Kit]
         ADK --> LLM["LiteLlm (OpenAI GPT-4o)"]
         ADK --> Router[Intent Classifier & Multi-Turn State]
-        Router --> ToolRAG[hybrid_search_knowledge_base]
+        Router --> ToolRAG[search_knowledge_base]
+        Router --> ToolDraft[draft_support_ticket]
         Router --> ToolCreate[create_support_ticket]
         Router --> ToolStatus[check_ticket_status]
+        Router --> ToolComment[add_ticket_comment]
     end
     
     subgraph RAGLayer [Hybrid Search Engine]
         ToolRAG --> ChromaDB[(ChromaDB Dense Vectors)]
         ToolRAG --> BM25Index[BM25 Sparse Keyword Index]
         ChromaDB & BM25Index --> RRF[Reciprocal Rank Fusion]
-        RRF --> Gate{Confidence Gate}
+        RRF --> Gate{Confidence Gate + Parent Doc Store}
     end
     
     subgraph TicketingLayer [External Integration]
-        ToolCreate --> HITL[Human-In-The-Loop Confirmation]
-        HITL -->|Confirmed| Adapter[Ticketing Service Adapter]
+        ToolDraft --> HITL[Human-In-The-Loop Confirmation Card]
+        HITL -->|user_confirmed=True| ToolCreate
+        ToolCreate --> Adapter[Ticketing Service Adapter]
         ToolStatus --> Adapter
+        ToolComment --> Adapter
         Adapter <--> ExtAPI[(GitHub Issues API / Local SQLite Fallback)]
     end
 ```
+
+---
+
+## Implementation Progress & Verified Benchmarks
+
+| Milestone | Component | Status | Key Verification Metrics |
+| :--- | :--- | :--- | :--- |
+| **Step 1** | Knowledge Base & Escalation Gaps | ✅ Complete | 50 policies across 4 domains + 6 deliberate escalation gaps |
+| **Step 2** | Hybrid RAG Pipeline & Retrieval Eval | ✅ Complete | **99.0%** Hit@1 · **100.0%** Hit@3 · **0.995** MRR · **100.0%** Gap Recall (118 queries) |
+| **Step 3** | Dual-Backend Ticketing Adapter | ✅ Complete | GitHub Issues REST API + SQLite failover · **7/7** tests passing |
+| **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | GPT-4o via LiteLLM · 5 tools + programmatic HITL guardrail · **9/9** unit & live tests passing |
+| **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + HITL card, Ticket Tracker, Hybrid RAG Sandbox · **2/2** AppTest UI tests passing |
+| **Step 6** | End-to-End Generation Eval & Suite | ⏳ Next | LLM-as-a-Judge Faithfulness & Answer Relevancy + LangSmith trace audit |
+| **Step 7** | Docker Containerization & Final Docs | ⏳ Planned | `Dockerfile`, `docker-compose.yml`, final deployment guide |
 
 ---
 
@@ -70,14 +88,19 @@ flowchart TD
 
 ```text
 smartdesk-ai/
-├── README.md                           # Project overview & quickstart guide
+├── app.py                              # Multi-tab Streamlit web application
+├── README.md                           # Project overview, benchmarks & quickstart
 ├── REQUIREMENTS.md                     # Product Requirements Document (PRD)
-├── journey.md                          # Architectural log & decision records
+├── journey.md                          # Chronological progress & Architecture Decisions (AD-01..AD-10)
 ├── requirements.txt                    # Project dependencies
-├── .gitignore                          # Git ignore rules
+├── pytest.ini                          # Pytest path & discovery configuration
+├── .gitignore                          # Git ignore rules (.venv, .env, chroma_db, *.db)
+├── .streamlit/
+│   └── config.toml                     # Enterprise light-slate UI theme
 ├── scripts/
-│   └── generate_kb.py                  # Generates domain Markdown docs from JSON
+│   └── generate_kb.py                  # Compiles domain Markdown docs from canonical JSON
 ├── data/
+│   ├── retrieval_eval_report.json      # Step 2 quantitative retrieval benchmark artifact
 │   └── knowledge_base/
 │       ├── kb_entries.json             # Canonical master dataset (50 policies)
 │       ├── deliberate_gaps.json        # 6 intentional escalation test scenarios
@@ -86,12 +109,28 @@ smartdesk-ai/
 │           ├── hr_policies/            # 15 HR policies
 │           ├── onboarding/             # 10 Onboarding guides
 │           └── payroll_and_compensation/ # 10 Payroll & Comp policies
-└── src/
-    ├── __init__.py                     # Root package declaration
-    └── rag/
-        ├── __init__.py                 # RAG package exports
-        ├── indexer.py                  # ChromaDB & BM25 indexing pipeline
-        └── hybrid_retriever.py         # Dual search, RRF fusion & confidence gate
+├── src/
+│   ├── __init__.py
+│   ├── rag/
+│   │   ├── __init__.py
+│   │   ├── indexer.py                  # Dual-chunking (policy_body + faq_keywords), ChromaDB & BM25
+│   │   └── hybrid_retriever.py         # Dual search, RRF fusion, confidence gate & parent doc resolution
+│   ├── ticketing/
+│   │   ├── __init__.py
+│   │   ├── models.py                   # Pydantic ticket schemas & enums
+│   │   ├── sqlite_backend.py           # Local SQLite database + seeded sample tickets (IT-2847, HR-1092)
+│   │   ├── github_backend.py           # GitHub Issues REST API v3 adapter with embedded JSON metadata
+│   │   └── service.py                  # Resilient dual-backend TicketingService facade
+│   └── agent/
+│       ├── __init__.py
+│       ├── prompts.py                  # Enterprise persona, zero-hallucination & HITL instructions, SLAs
+│       ├── tools.py                    # 5 Google ADK tools with ToolContext state & HITL guardrail
+│       └── agent.py                    # SmartDeskAgent (Google ADK + LiteLLM GPT-4o + LangSmith hook)
+└── tests/
+    ├── eval_retrieval.py               # 118-query quantitative Hybrid RAG retrieval benchmark
+    ├── test_ticketing.py               # 7 ticketing unit & GitHub failover tests
+    ├── test_agent.py                   # 6 tool/HITL unit tests + 3 live multi-turn GPT-4o flows
+    └── test_ui.py                      # 2 headless Streamlit AppTest UI verification tests
 ```
 
 ---
@@ -116,10 +155,10 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 3. Configure Environment Variables (Optional)
-Create a `.env` file in the root directory:
+### 3. Configure Environment Variables
+Create a `.env` file in the project root:
 ```bash
-# OpenAI Configuration
+# OpenAI Configuration (Required for GPT-4o & text-embedding-3-small)
 OPENAI_API_KEY=your_openai_api_key_here
 
 # LangSmith Observability (Optional)
@@ -127,37 +166,38 @@ LANGSMITH_TRACING=true
 LANGSMITH_API_KEY=your_langsmith_key_here
 LANGSMITH_PROJECT=smartdesk-ai
 
-# GitHub Issues Ticketing (Optional - falls back to local SQLite if omitted)
+# GitHub Issues Ticketing (Optional — automatically falls back to local SQLite if omitted)
 GITHUB_TOKEN=your_github_personal_access_token
 GITHUB_REPO_OWNER=your_github_username
 GITHUB_REPO_NAME=your_repo_name
 ```
-*(Note: SmartDesk AI operates with a deterministic local fallback if API keys are not provided, allowing zero-dependency offline verification).*
+*(Note: Ticketing operates out of the box with zero configuration via local SQLite pre-seeded with `IT-2847` and `HR-1092`).*
 
-### 4. Build Indexes & Verify Retrieval
+### 4. Build Indexes & Launch the Web App
 ```bash
-# Optional: Re-compile markdown files from canonical JSON source
-python scripts/generate_kb.py
+# Build ChromaDB vector store and BM25 index (only needed once or after KB edits)
+.venv/bin/python src/rag/indexer.py
 
-# Build ChromaDB vector store and BM25 index
-python src/rag/indexer.py
+# Launch the Streamlit Multi-Tab Application at http://localhost:8501
+.venv/bin/streamlit run app.py
 ```
 
-### 5. Run Benchmark Tests
+### 5. Run Automated Tests & Benchmarks
 ```bash
-python -c "
-from src.rag.hybrid_retriever import HybridRetriever
-retriever = HybridRetriever()
+# Run full automated test suite (Ticketing + Google ADK Agent + Streamlit UI)
+.venv/bin/pytest -v
 
-# Test 1: In-KB Query
-res = retriever.retrieve('How do I reset my password?')
-print('Result 1:', res.suggested_action, '| Conf:', res.confidence, '| Doc:', res.chunks[0].title)
-
-# Test 2: Out-of-Scope Gap (Triggers Escalation)
-res_gap = retriever.retrieve('My laptop screen is flickering constantly.')
-print('Result 2:', res_gap.suggested_action, '| Conf:', res_gap.confidence)
-"
+# Run 118-query Hybrid RAG quantitative retrieval benchmark
+.venv/bin/python tests/eval_retrieval.py
 ```
+
+---
+
+## Architecture & Design Decisions Summary
+Full chronological logs and architectural rationale (**AD-01** through **AD-10**) are documented in [`journey.md`](journey.md). Highlights:
+- **Dual-Chunking & Parent Document Retrieval (AD-07)**: Indexes both `policy_body` and synthetic `faq_keywords` chunks to overcome query-document asymmetry while always passing 100% of the complete parent policy to the LLM.
+- **Resilient Dual-Backend Ticketing (AD-08)**: Embeds lossless JSON metadata (`<!-- smartdesk_meta: {...} -->`) in GitHub Issues and fails over seamlessly to local SQLite on any network or auth error.
+- **Two-Stage Programmatic HITL Guardrail (AD-09)**: Combines `draft_support_ticket` + `create_support_ticket(user_confirmed=True)` backed by Google ADK `ToolContext.state`, powering both conversational confirmation and interactive Streamlit Approve/Cancel cards.
 
 ---
 

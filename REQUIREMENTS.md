@@ -3,7 +3,7 @@
 **System**: SmartDesk AI  
 **Role**: Enterprise IT & HR Operations Conversational Agent  
 **Target Organization**: NovaTech Solutions (500-Employee Enterprise SaaS)  
-**Status**: In Active Development  
+**Status**: Steps 1–5 Implemented & Verified (Core Platform + Live Streamlit Web App Operational; Steps 6–7 Pending)  
 
 ---
 
@@ -32,22 +32,26 @@ flowchart TD
     subgraph CoreAgent [Google Agent Development Kit]
         ADK --> LLM["LiteLlm (OpenAI GPT-4o)"]
         ADK --> Router[Intent Classifier & Multi-Turn State]
-        Router --> ToolRAG[hybrid_search_knowledge_base]
+        Router --> ToolRAG[search_knowledge_base]
+        Router --> ToolDraft[draft_support_ticket]
         Router --> ToolCreate[create_support_ticket]
         Router --> ToolStatus[check_ticket_status]
+        Router --> ToolComment[add_ticket_comment]
     end
     
     subgraph RAGLayer [Hybrid Search Engine]
         ToolRAG --> ChromaDB[(ChromaDB Dense Vectors)]
         ToolRAG --> BM25Index[BM25 Sparse Keyword Index]
         ChromaDB & BM25Index --> RRF[Reciprocal Rank Fusion]
-        RRF --> Gate{Confidence Gate}
+        RRF --> Gate{Confidence Gate + Parent Doc Store}
     end
     
     subgraph TicketingLayer [External Integration]
-        ToolCreate --> HITL[Human-In-The-Loop Confirmation Gate]
-        HITL -->|Confirmed| Adapter[Ticketing Service Adapter]
+        ToolDraft --> HITL[Human-In-The-Loop Confirmation Gate]
+        HITL -->|user_confirmed=True| ToolCreate
+        ToolCreate --> Adapter[Ticketing Service Adapter]
         ToolStatus --> Adapter
+        ToolComment --> Adapter
         Adapter <--> ExtAPI[(GitHub Issues API / Local SQLite Fallback)]
     end
 ```
@@ -166,7 +170,21 @@ Employees must be able to check the status of existing requests at any time.
 
 ## 6. Target User Experience & UI Tabs
 
-The Streamlit web application will provide three specialized tabs:
-- **Tab 1: SmartDesk AI Assistant**: Real-time conversational interface with streaming responses, formatted citation badges, and interactive HITL ticket confirmation cards.
-- **Tab 2: Ticket Management Dashboard**: Live table of all tickets, filterable by status (`Open`, `In Progress`, `Closed`), priority, and email, showing comments and resolution status.
-- **Tab 3: Knowledge Base & Observability Explorer**: Searchable directory of all 50 indexed policies, similarity score visualizer, and LangSmith trace status indicators.
+The Streamlit web application provides three specialized tabs:
+- **Tab 1: SmartDesk AI Assistant**: Real-time conversational interface with verified citation pills, tool execution trace inspector, and interactive HITL ticket confirmation cards (`✅ Confirm & Submit Ticket` / `❌ Cancel Draft`).
+- **Tab 2: Ticket Management Dashboard**: Live KPI strip and filterable directory of all tickets by Ticket ID, email, title, status (`Open`, `In Progress`, `Resolved`, `Closed`), and priority, with chronological technician comments and inline comment posting.
+- **Tab 3: Knowledge Base & Observability Explorer**: Retrieval benchmark scorecard, interactive Live Hybrid Search & Confidence Gate Sandbox, searchable directory of all 50 indexed policies, and deliberate gap reference.
+
+---
+
+## 7. Implementation Verification Matrix
+
+| Requirement Area | Implementation Artifact | Verification Status |
+| :--- | :--- | :--- |
+| **3.1.1 Knowledge Coverage (50 Policies + 6 Gaps)** | `data/knowledge_base/kb_entries.json`, `deliberate_gaps.json`, `scripts/generate_kb.py` | ✅ Verified (100% domain & topic coverage) |
+| **3.1.2–3.1.3 Hybrid RAG & Confidence Gate** | `src/rag/indexer.py`, `src/rag/hybrid_retriever.py`, `tests/eval_retrieval.py` | ✅ Verified (99.0% Hit@1, 100.0% Hit@3, 0.995 MRR, 100.0% Gap Recall) |
+| **3.2–3.3 Ticketing Adapter (Write & Read)** | `src/ticketing/` (`models.py`, `sqlite_backend.py`, `github_backend.py`, `service.py`) | ✅ Verified (`tests/test_ticketing.py` — 7/7 passing) |
+| **3.2.2 & 3.4 ADK Agent, HITL Gate & Memory** | `src/agent/` (`prompts.py`, `tools.py`, `agent.py`) | ✅ Verified (`tests/test_agent.py` — 9/9 unit & live GPT-4o flows passing) |
+| **6. Multi-Tab Streamlit Web Application** | `app.py`, `.streamlit/config.toml` | ✅ Verified (`tests/test_ui.py` — 2/2 AppTest UI tests passing, live at `http://localhost:8501`) |
+| **End-to-End Generation Eval & LangSmith Audit** | `tests/eval_generation.py` (Planned Step 6) | ⏳ Pending Step 6 |
+| **Containerization & Final Deployment Docs** | `Dockerfile`, `docker-compose.yml` (Planned Step 7) | ⏳ Pending Step 7 |
