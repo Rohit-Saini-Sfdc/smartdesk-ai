@@ -42,6 +42,10 @@ class RetrievedChunk:
     score: float
     dense_rank: Optional[int] = None
     sparse_rank: Optional[int] = None
+    dense_score: Optional[float] = None
+    sparse_score: Optional[float] = None
+    rrf_max: float = 0.0164
+    rrf_normalized_pct: float = 0.0
 
 
 @dataclass
@@ -239,16 +243,21 @@ class HybridRetriever:
         chunk_map: Dict[str, Dict[str, Any]] = {}
         dense_ranks: Dict[str, int] = {}
         sparse_ranks: Dict[str, int] = {}
+        dense_scores: Dict[str, float] = {}
+        sparse_scores: Dict[str, float] = {}
 
         for item in dense_results:
             cid = item["chunk_id"]
             dense_ranks[cid] = item["rank"]
+            dist = float(item.get("distance", 2.0))
+            dense_scores[cid] = round(max(0.0, 1.0 - (dist / 2.0)), 4) if self.has_real_embeddings else 0.0
             chunk_map[cid] = item
             rrf_scores[cid] = self.dense_weight * (1.0 / (self.rrf_k + item["rank"]))
 
         for item in sparse_results:
             cid = item["chunk_id"]
             sparse_ranks[cid] = item["rank"]
+            sparse_scores[cid] = round(float(item.get("bm25_score", 0.0)), 2)
             if cid not in chunk_map:
                 chunk_map[cid] = item
             score_increment = self.sparse_weight * (1.0 / (self.rrf_k + item["rank"]))
@@ -296,6 +305,9 @@ class HybridRetriever:
                 continue
             seen_docs.add(doc_id)
 
+            rrf_val = rrf_scores[cid]
+            rrf_pct = round(min(100.0, (rrf_val / max_theoretical_rrf) * 100.0), 1) if max_theoretical_rrf > 0 else 0.0
+
             retrieved_chunks.append(RetrievedChunk(
                 chunk_id=cid,
                 doc_id=doc_id,
@@ -303,9 +315,13 @@ class HybridRetriever:
                 category=item["category"],
                 title=item["title"],
                 text=item["text"],
-                score=rrf_scores[cid],
+                score=rrf_val,
                 dense_rank=dense_ranks.get(cid),
                 sparse_rank=sparse_ranks.get(cid),
+                dense_score=dense_scores.get(cid),
+                sparse_score=sparse_scores.get(cid),
+                rrf_max=round(max_theoretical_rrf, 4),
+                rrf_normalized_pct=rrf_pct,
             ))
             if len(retrieved_chunks) >= top_n:
                 break

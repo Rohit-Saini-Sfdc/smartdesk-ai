@@ -148,7 +148,13 @@ class SmartDeskTools:
                         "title": chunk.title,
                         "domain": chunk.domain,
                         "category": chunk.category,
-                        "score": round(chunk.score, 4),
+                        "rrf_score": round(chunk.score, 4),
+                        "rrf_max": chunk.rrf_max,
+                        "rrf_match_pct": chunk.rrf_normalized_pct,
+                        "dense_cosine_score": chunk.dense_score,
+                        "dense_rank": chunk.dense_rank,
+                        "sparse_bm25_score": chunk.sparse_score,
+                        "sparse_rank": chunk.sparse_rank,
                     }
                 )
 

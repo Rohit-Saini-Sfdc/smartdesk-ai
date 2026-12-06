@@ -692,11 +692,14 @@ with tab_kb:
         st.progress(min(max(res.confidence, 0.0), 1.0))
 
         if res.chunks:
-            st.markdown("**Top Ranked Chunks (RRF Fusion):**")
+            st.markdown("**Top Ranked Chunks (Hybrid Dense + BM25 → RRF Fusion):**")
             for rank_i, ch in enumerate(res.chunks, start=1):
+                dense_lbl = f"{ch.dense_score:.3f} (#{ch.dense_rank})" if ch.dense_score is not None else "N/A"
+                sparse_lbl = f"{ch.sparse_score:.2f} (#{ch.sparse_rank})" if ch.sparse_score is not None else "N/A"
                 with st.expander(
-                    f"#{rank_i} · **{ch.doc_id}** — {ch.title}  (RRF Score: `{ch.score:.4f}` | "
-                    f"Dense Rank: `{ch.dense_rank}` | BM25 Rank: `{ch.sparse_rank}`)",
+                    f"#{rank_i} · **{ch.doc_id}** — {ch.title}  |  "
+                    f"RRF: `{ch.score:.4f}/{ch.rrf_max:.4f}` (`{ch.rrf_normalized_pct:.1f}%`)  |  "
+                    f"Dense: `{dense_lbl}`  |  BM25: `{sparse_lbl}`",
                     expanded=(rank_i == 1),
                 ):
                     st.caption(f"Domain: {ch.domain} · Category: {ch.category} · Chunk ID: {ch.chunk_id}")
