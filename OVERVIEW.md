@@ -422,10 +422,18 @@ Use these **verified copy-paste prompts** from our automated test & evaluation s
 
 | Phase | BM25 (`rank-bm25`) | Dense Vectors (ChromaDB) |
 | :--- | :--- | :--- |
-| **Chunking / Indexing Time** *(Offline / KB Update)* | Pre-computes chunk word counts, corpus IDF rarity weights, and chunk lengths in `bm25_index.pkl` *(no score yet — no query exists)*. | Embeds each chunk once (`text-embedding-3-small`) and stores 1,536-dim vectors in ChromaDB. |
-| **Retrieval Time** *(Live per Query)* | Tokenizes query → `bm25_model.get_scores(tokens)` scores **all 100 chunks in RAM** (using IDF, term frequency & chunk length from `bm25_index.pkl`), sorts & takes **Top 15** in `< 2 ms`. | Embeds the live query, computes **`dense_cosine_score`** for **Top 15** via ChromaDB HNSW, and fuses both rank lists into **`rrf_score`**. |
+| **Chunking / Indexing Time** *(Offline / KB Update)* | Pre-computes chunk word counts, corpus IDF rarity weights, and chunk lengths in `bm25_index.pkl` *(no score yet — no query exists)*. | OpenAI `text-embedding-3-small` converts each chunk into a unit-normalized 1,536-D vector ($\|v\| = 1$); ChromaDB persists them and builds an **HNSW** proximity graph *(no score yet)*. |
+| **Retrieval Time** *(Live per Query)* | Tokenizes query → `bm25_model.get_scores(tokens)` scores **all 100 chunks in RAM** (using IDF, term frequency & chunk length from `bm25_index.pkl`), sorts & takes **Top 15** in `< 2 ms`. | Embeds live query ($q$) → ChromaDB hops the **HNSW graph** in $O(\log N)$ time for **Top 15** nearest chunks → converts squared L2 distance ($d$) to **`dense_cosine_score`** → fuses ranks via **RRF**. |
 
-*(Scale note: In-memory `rank-bm25` scores 100 chunks in `< 2 ms` with zero I/O; at 100k+ docs, swap to Elasticsearch/OpenSearch's inverted index behind the same `HybridRetriever` interface.)*
+**How ChromaDB Computes `dense_cosine_score` (Deep-Dive Q&A):**
+1. **Indexing Time (`src/rag/indexer.py`):** Sends all 100 chunks to OpenAI `text-embedding-3-small` → receives unit-normalized 1,536-D semantic coordinates → `collection.upsert(...)` builds ChromaDB's multi-layer **HNSW (Hierarchical Navigable Small World)** proximity graph (like an expressway linking semantically similar chunks).
+2. **Query Time (`src/rag/hybrid_retriever.py`):** Embeds the user's live query ($q$) → `collection.query(query_embeddings=[q], n_results=15)` drops $q$ into the top HNSW layer and hops nearest-neighbor links down to the base layer in $O(\log N)$ time without brute-force scanning every chunk.
+3. **Distance → Cosine Similarity:** ChromaDB returns squared L2 distance $d = \|q - v\|^2$ (`0.0` = identical). Because OpenAI vectors are unit-normalized ($\|q\| = \|v\| = 1$), exact geometry gives:
+   $$\text{dense\_cosine\_score} = \cos(\theta) = 1 - \frac{d}{2}$$
+   *Worked example (`IT-02`):* ChromaDB distance $d = 0.7038 \implies 1 - 0.7038/2 = \mathbf{0.6481}$ (`0.0–1.0` scale, higher = closer meaning).
+4. **Fusion:** ChromaDB's Top 15 (`dense_rank` `#1`–`#15`) and BM25's Top 15 (`sparse_rank` `#1`–`#15`) are fused by **Reciprocal Rank Fusion** into `rrf_score`.
+
+*(Scale note: In-memory `rank-bm25` scores 100 chunks in `< 2 ms` with zero I/O; at 100k+ docs, swap to Elasticsearch/OpenSearch's inverted index behind the same `HybridRetriever` interface. ChromaDB HNSW already scales logarithmically; for multi-region scale, swap to Vertex AI Vector Search / pgvector.)*
 
 ---
 
