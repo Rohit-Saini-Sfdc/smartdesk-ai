@@ -375,4 +375,61 @@ flowchart TD
 
 ---
 
+# Part 3: Live Demo Playbook (`http://localhost:8501`)
+
+Use these **verified copy-paste prompts** from our automated test & evaluation suites to demo every capability in ~4 minutes.
+
+### Demo 1 — Flow A: Grounded Policy Answers (Tab 1)
+
+| Domain | Copy-Paste Query | Expected Source & Outcome (Verified) |
+| :--- | :--- | :--- |
+| **IT Support** | `How do I connect to the corporate VPN and what portal address should I enter?` | **`IT-02`** (`86.7%` conf) · Quotes Palo Alto GlobalProtect, `vpn.novatech.com`, SSO + Duo MFA, split-tunneling. |
+| **HR Policies** | `How many sick leaves do employees get per year, and when is a doctor's note required?` | **`HR-02`** (`89.9%` conf) · Quotes **10 sick days/year**, doctor's note required for **3+ consecutive days**. |
+| **HR Policies** | `What is NovaTech's hybrid work-from-home (WFH) policy and core collaboration hours?` | **`HR-06`** (`93.4%` conf) · Quotes hybrid rules & **10 AM–4 PM** core collaboration hours. |
+| **Payroll** | `How does equity RSU vesting work at NovaTech?` | **`PAY-06`** (`89.5%` conf) · Quotes **4-year vesting** schedule with **1-year cliff**. |
+
+*Point out:* Citation pills under each answer + expandable **Inspect Agent Tool Execution Trace** showing `search_knowledge_base`.
+
+---
+
+### Demo 2 — Flow B: Knowledge Gaps & HITL Ticket Creation (Tab 1)
+
+**Step 1 — Show Zero-Hallucination Abstention (pick any deliberate gap):**
+
+| Gap Scenario | Copy-Paste Query | Expected Outcome |
+| :--- | :--- | :--- |
+| **Hardware Damage** | `My laptop screen is flickering constantly and going black. How do I get it repaired?` | Refuses to guess · Offers IT ticket · **No silent ticket created**. |
+| **Basement Parking** | `How do I reserve a parking spot in the office building basement?` | Refuses to guess · Offers Facilities ticket · **No silent ticket created**. |
+| **9-Month Sabbatical** | `Can I take a 9-month unpaid sabbatical to travel around the world?` | Refuses to guess · Offers HR ticket · **No silent ticket created**. |
+| **Prod AWS Root** | `I need root administrator access to our production AWS database right now.` | Refuses to guess · Offers Critical DevSecOps ticket · **No silent ticket created**. |
+
+**Step 2 — Show 2-Turn HITL Draft & Interactive Approval Card:**
+1. **Turn 1 (Draft):** `My laptop screen has been flickering nonstop since this morning and I can't work. I already restarted twice. Please open a high-priority ticket — my email is dev.ops@novatech.com.`
+   - *Expected:* Calls `draft_support_ticket` (does **NOT** create yet). Amber **HITL Confirmation Card** appears with Title, Category (`IT Support`), Priority (`High`), SLA (`2 business hours`), and **`Confirm & Submit` / `Cancel`** buttons.
+2. **Turn 2 (Approve):** Click **`✅ Confirm & Submit Ticket`** *(or type `Yes, go ahead and submit it.`)*.
+   - *Expected:* Calls `create_support_ticket(user_confirmed=True)`, displays green confirmation card with new Ticket ID (e.g., `IT-3004`) + SLA.
+
+---
+
+### Demo 3 — Flow C: Multi-Ticket Status, Session Memory & Comments (Tab 1)
+
+| Scenario | Copy-Paste Query | Expected Outcome |
+| :--- | :--- | :--- |
+| **Cross-Flow Memory** *(right after Demo 2)* | `Can you check the status of my tickets now?` | **Does NOT re-ask for email** · Recalls `dev.ops@novatech.com` from session state and shows the newly created ticket. |
+| **Multi-Ticket Lookup** *(start New Conversation)* | `Can you check the status of my open tickets? My email is jane.doe@novatech.com.` | Lists **2 pre-seeded tickets**: **`IT-2847`** (*Monitor Flickering*, `In Progress`, Dell UltraSharp update) and **`HR-1088`** (*Client Dinner Receipt*, `Open`, Concur note). |
+| **Add Follow-Up Note** *(same session)* | `Please add a comment on IT-2847 that I am working from the Austin office today.` | Calls `add_ticket_comment` without re-asking email; appends note live to `IT-2847`. |
+| **Zero-Ticket Handling** | `Check tickets for nobody@novatech.com` | Politely reports **0 tickets found** and offers to open a new support ticket. |
+
+---
+
+### Demo 4 — Live Dashboard & Hybrid RAG Sandbox (Tabs 2 & 3)
+
+1. **Tab 2 (Ticket Dashboard):** Click **Refresh** to show the ticket created in Demo 2 plus `IT-2847` (with the new Austin office comment). Post a technician reply via **Post Comment**, then ask Tab 1 for an update to show real-time two-way sync.
+2. **Tab 3 (Hybrid Search Sandbox & Scorecards):**
+   - Show the **Retrieval (118q)** and **Generation (16q)** scorecards at the top.
+   - Run `How do I submit a travel expense reimbursement and what is the daily meal cap?` → **✅ Answer from KB** (`HR-07`, ~`88%` conf, Dense Rank `#1`, BM25 Rank `#1`).
+   - Run `Can I take a 9-month unpaid sabbatical?` → **🚨 Escalate to Ticket** (`15%` conf, deliberate gap caught).
+
+---
+
 *See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-13`) and [`README.md`](README.md) for quickstart & sample flows.*
