@@ -143,6 +143,22 @@ def get_ticketing_service() -> TicketingService:
     return TicketingService()
 
 
+@st.cache_resource
+def get_global_llm_config() -> Dict[str, Any]:
+    """
+    Application-wide runtime LLM configuration shared across all browser sessions
+    within this server process (kept strictly in RAM; never writes API keys to disk).
+    """
+    def_prov, def_model = get_default_provider_and_model()
+    return {
+        "provider": def_prov,
+        "model_name": resolve_model_string(def_prov, def_model),
+        "api_key": "",
+        "api_base": "",
+        "version": 0,
+    }
+
+
 @st.cache_data
 def load_kb_entries() -> List[Dict[str, Any]]:
     if KB_PATH.exists():
@@ -180,16 +196,40 @@ def load_gen_eval_report() -> Dict[str, Any]:
 # =============================================================================
 
 def init_session_state() -> None:
+    global_cfg = get_global_llm_config()
+
     if "session_id" not in st.session_state:
         st.session_state.session_id = f"web_{uuid.uuid4().hex[:10]}"
+
+    if "llm_scope" not in st.session_state:
+        st.session_state.llm_scope = "global"
+        st.session_state.synced_global_llm_version = global_cfg["version"]
+        st.session_state.llm_provider = global_cfg["provider"]
+        st.session_state.llm_session_api_key = ""
+        st.session_state.llm_api_base = ""
 
     if "agent" not in st.session_state:
         agent = SmartDeskAgent(
             retriever=get_retriever(),
             ticketing=get_ticketing_service(),
+            model_name=global_cfg["model_name"],
+            api_key=global_cfg["api_key"] or None,
+            api_base=global_cfg["api_base"] or None,
         )
         agent.create_session(session_id=st.session_state.session_id)
         st.session_state.agent = agent
+    elif (
+        st.session_state.llm_scope == "global"
+        and st.session_state.synced_global_llm_version != global_cfg["version"]
+    ):
+        # Automatically sync this user's agent to the latest App-Wide Admin LLM config
+        st.session_state.agent.switch_model(
+            model_name=global_cfg["model_name"],
+            api_key=global_cfg["api_key"] or None,
+            api_base=global_cfg["api_base"] or None,
+        )
+        st.session_state.llm_provider = global_cfg["provider"]
+        st.session_state.synced_global_llm_version = global_cfg["version"]
 
     if "messages" not in st.session_state:
         st.session_state.messages = [
@@ -216,12 +256,6 @@ def init_session_state() -> None:
 
     if "sidebar_email" not in st.session_state:
         st.session_state.sidebar_email = ""
-
-    if "llm_provider" not in st.session_state or "llm_session_api_key" not in st.session_state:
-        def_prov, _ = get_default_provider_and_model()
-        st.session_state.llm_provider = def_prov
-        st.session_state.llm_session_api_key = ""
-        st.session_state.llm_api_base = ""
 
 
 def append_agent_response(resp: SmartDeskResponse) -> None:
@@ -353,17 +387,24 @@ with st.sidebar:
 
     # System Telemetry & Health Indicators
     st.markdown("#### 📡 System Status")
+    global_cfg = get_global_llm_config()
     active_provider, _ = parse_provider_and_model(agent.model_name)
+    effective_key = (
+        st.session_state.get("llm_session_api_key", "")
+        if st.session_state.get("llm_scope") == "session"
+        else global_cfg.get("api_key", "")
+    )
     cred_status = get_provider_credential_status(
         active_provider,
-        session_api_key=st.session_state.get("llm_session_api_key", ""),
+        session_api_key=effective_key,
     )
+    scope_badge = "👤 Session Override" if st.session_state.get("llm_scope") == "session" else "🌐 App-Wide"
     langsmith_active = obs_status.get("langsmith_enabled", False)
     gcp_trace_active = obs_status.get("gcp_cloud_trace_enabled", False)
     vertex_mode = bool(os.getenv("VERTEX_AGENT_RESOURCE_NAME"))
 
     st.markdown(f"- **Runtime**: `{'Vertex AI Agent Engine' if vertex_mode else 'Local Google ADK'}`")
-    st.markdown(f"- **LLM Provider**: `{active_provider}`")
+    st.markdown(f"- **LLM Provider**: `{active_provider}` ({scope_badge})")
     st.markdown(f"- **LLM Model**: `{agent.model_name}` {'🟢' if cred_status['ready'] else '🟠'}")
     st.markdown(f"- **RAG Index**: `{len(kb_entries)} policies` (ChromaDB + BM25)")
     st.markdown(f"- **Ticketing**: `{'GitHub + SQLite' if ticketing.is_github_active else 'Local SQLite'}`")
@@ -822,27 +863,68 @@ with tab_kb:
         cred_badge = (
             f"🟢 Credentials ready (`{preview_creds['source']}`)"
             if preview_creds["ready"]
-            else f"🟠 Missing `{preview_creds['env_var']}` (set in `.env` or enter session key above)"
+            else f"🟠 Missing `{preview_creds['env_var']}` (set in `.env` or enter key above)"
         )
         st.markdown(f"**Target LiteLLM Route:** `{preview_route}` &nbsp;·&nbsp; {cred_badge}")
 
-        if st.button("✅ Apply Model Configuration", type="primary", key="apply_llm_config"):
-            if not selected_model_id.strip():
-                st.error("Please enter a valid model identifier.")
-            else:
-                st.session_state.llm_provider = selected_provider
-                st.session_state.llm_session_api_key = session_key_input.strip()
-                st.session_state.llm_api_base = api_base_input.strip()
-                applied = agent.switch_model(
-                    model_name=preview_route,
-                    api_key=session_key_input.strip() or None,
-                    api_base=api_base_input.strip() or None,
-                )
-                st.success(
-                    f"✅ Active LLM hot-swapped to **`{applied}`** ({selected_provider}). "
-                    "Existing chat history & session memory preserved!"
-                )
-                st.rerun()
+        apply_scope = st.radio(
+            "Apply Scope",
+            ["🌐 All Users (Application-Wide)", "👤 My Session Only"],
+            index=0 if st.session_state.get("llm_scope") == "global" else 1,
+            horizontal=True,
+            key="admin_llm_scope_radio",
+            help="Application-Wide updates all active & new browser sessions on this server; My Session Only affects only your tab.",
+        )
+
+        act_col1, act_col2 = st.columns([1.8, 1.8])
+        with act_col1:
+            if st.button("✅ Apply Model Configuration", type="primary", key="apply_llm_config", use_container_width=True):
+                if not selected_model_id.strip():
+                    st.error("Please enter a valid model identifier.")
+                else:
+                    clean_key = session_key_input.strip()
+                    clean_base = api_base_input.strip()
+                    if apply_scope.startswith("🌐"):
+                        gcfg = get_global_llm_config()
+                        gcfg["provider"] = selected_provider
+                        gcfg["model_name"] = preview_route
+                        gcfg["api_key"] = clean_key
+                        gcfg["api_base"] = clean_base
+                        gcfg["version"] += 1
+                        st.session_state.llm_scope = "global"
+                        st.session_state.synced_global_llm_version = gcfg["version"]
+                    else:
+                        st.session_state.llm_scope = "session"
+                        st.session_state.llm_session_api_key = clean_key
+                        st.session_state.llm_api_base = clean_base
+
+                    st.session_state.llm_provider = selected_provider
+                    applied = agent.switch_model(
+                        model_name=preview_route,
+                        api_key=clean_key or None,
+                        api_base=clean_base or None,
+                    )
+                    scope_txt = "all users (Application-Wide)" if apply_scope.startswith("🌐") else "your session only"
+                    st.success(
+                        f"✅ Active LLM hot-swapped to **`{applied}`** ({selected_provider}) for **{scope_txt}**. "
+                        "Existing chat history & session memory preserved!"
+                    )
+                    st.rerun()
+
+        with act_col2:
+            if st.session_state.get("llm_scope") == "session":
+                if st.button("↩️ Revert to App-Wide Default", key="revert_llm_global", use_container_width=True):
+                    gcfg = get_global_llm_config()
+                    st.session_state.llm_scope = "global"
+                    st.session_state.llm_session_api_key = ""
+                    st.session_state.llm_api_base = ""
+                    st.session_state.synced_global_llm_version = gcfg["version"]
+                    agent.switch_model(
+                        model_name=gcfg["model_name"],
+                        api_key=gcfg["api_key"] or None,
+                        api_base=gcfg["api_base"] or None,
+                    )
+                    st.rerun()
 
     st.divider()
 

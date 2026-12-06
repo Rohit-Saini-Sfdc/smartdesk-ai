@@ -519,7 +519,7 @@ $$\text{Confidence} = 0.35 \cdot \text{RRF}_{\text{norm}} + 0.30 \cdot \text{Den
    - Expand **⚙️ Admin: Edit / Add Policy & Live Re-Index** → select `HR-01 · Annual Paid Time Off (PTO) Policy` → update `18 days` to `22 days` → click **`💾 Save & Re-Chunk / Re-Index Now`** (~0.4s incremental update).
    - Switch to **Tab 1** and ask `How many days of annual PTO do employees get?` → agent immediately cites **22 days** with zero server restart! *(Revert back to `18 days` afterward.)*
 4. **Tab 3 — Demo 6 (Admin Runtime LLM Provider & Model Hot-Swap):**
-   - Expand **🤖 Admin: LLM Provider & Model Configuration** → switch between OpenAI (`gpt-4o` / `gpt-4o-mini`), Google Gemini, Anthropic Claude, Vertex AI, or Ollama → click **`✅ Apply Model Configuration`** to hot-swap models live while preserving active chat memory.
+   - Expand **🤖 Admin: LLM Provider & Model Configuration** → switch between OpenAI (`gpt-4o` / `gpt-4o-mini`), Google Gemini, Anthropic Claude, Vertex AI, or Ollama → choose **`🌐 All Users (Application-Wide)`** or **`👤 My Session Only`** → click **`✅ Apply Model Configuration`** to hot-swap models live while preserving active chat memory.
 
 ---
 
