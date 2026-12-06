@@ -144,3 +144,59 @@ def test_e2e_cross_flow_memory_and_ui_hitl_confirm(isolated_ticketing):
     assert "check_ticket_status" in [tc["name"] for tc in r3.tool_calls]
     assert created_id in r3.text
     assert r3.employee_email == "priya.patel@novatech.com"
+
+
+def test_incremental_policy_upsert_and_live_hot_reload():
+    """
+    Verify live incremental re-chunking & re-indexing on an isolated temporary KB:
+      1. Seed 1 policy in a temp kb_entries.json & build initial index.
+      2. Update policy rule (18 days -> 25 days) via upsert_document().
+      3. Call retriever.reload_indexes() and verify updated content is retrieved immediately.
+    """
+    import json
+    import shutil
+    from pathlib import Path
+
+    temp_dir = Path(tempfile.mkdtemp(prefix="smartdesk_reindex_"))
+    try:
+        kb_file = temp_dir / "kb_entries.json"
+        chroma_dir = temp_dir / "chroma_db"
+        initial_entries = [
+            {
+                "id": "HR-01",
+                "domain": "HR Policies",
+                "category": "Leave",
+                "title": "Annual Paid Time Off (PTO) Policy",
+                "keywords": ["pto", "annual leave", "vacation"],
+                "content": "Employees receive 18 days of annual PTO per calendar year.",
+                "sample_questions": ["How many days of annual PTO do employees get?"],
+            }
+        ]
+        kb_file.write_text(json.dumps(initial_entries, indent=2), encoding="utf-8")
+
+        retriever = HybridRetriever(
+            chroma_dir=str(chroma_dir),
+            kb_path=str(kb_file),
+            api_key="mock_offline_key",
+        )
+        res_before = retriever.retrieve("How many days of annual PTO do employees get?")
+        assert "18 days" in res_before.formatted_context
+
+        # Perform incremental single-doc re-chunk & re-index
+        updated_entry = {
+            **initial_entries[0],
+            "content": "Effective immediately, employees receive 25 days of annual PTO per calendar year.",
+        }
+        stats = retriever.indexer.upsert_document(updated_entry)
+        assert stats["action"] == "updated"
+        assert stats["doc_id"] == "HR-01"
+        assert stats["chunks_reindexed"] == 2
+
+        # Hot-reload retriever in-place and confirm immediate live reflection
+        reload_stats = retriever.reload_indexes()
+        assert reload_stats["total_documents"] == 1
+        res_after = retriever.retrieve("How many days of annual PTO do employees get?")
+        assert "25 days" in res_after.formatted_context
+        assert "18 days" not in res_after.formatted_context
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)

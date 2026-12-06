@@ -75,8 +75,10 @@ class HybridRetriever:
         dense_weight: float = 0.6,
         sparse_weight: float = 0.4,
         api_key: Optional[str] = None,
+        kb_path: Optional[str] = None,
     ):
         base_dir = Path(__file__).resolve().parent.parent.parent
+        self.kb_path = Path(kb_path) if kb_path else base_dir / "data" / "knowledge_base" / "kb_entries.json"
         self.chroma_dir = Path(chroma_dir) if chroma_dir else base_dir / "data" / "chroma_db"
         self.bm25_path = self.chroma_dir / "bm25_index.pkl"
         self.collection_name = collection_name
@@ -104,17 +106,8 @@ class HybridRetriever:
                 logger.warning(f"Failed to load deliberate gaps: {e}")
 
         # Load canonical document store for parent document retrieval
-        kb_path = base_dir / "data" / "knowledge_base" / "kb_entries.json"
         self.doc_store: Dict[str, Dict[str, Any]] = {}
-        if kb_path.exists():
-            try:
-                import json
-                with open(kb_path, "r", encoding="utf-8") as f:
-                    entries = json.load(f)
-                    self.doc_store = {e["id"]: e for e in entries}
-                logger.info(f"Loaded {len(self.doc_store)} parent documents into doc_store.")
-            except Exception as e:
-                logger.warning(f"Failed to load doc_store: {e}")
+        self._load_doc_store()
 
         # Initialize ChromaDB client
         self.chroma_client = chromadb.PersistentClient(path=str(self.chroma_dir))
@@ -126,10 +119,36 @@ class HybridRetriever:
         self._load_bm25_index()
 
         self.indexer = KnowledgeBaseIndexer(
+            kb_path=str(self.kb_path),
             chroma_dir=str(self.chroma_dir),
             collection_name=self.collection_name,
             api_key=self.api_key,
         )
+
+    def _load_doc_store(self) -> None:
+        """Load canonical parent documents from kb_entries.json."""
+        if self.kb_path.exists():
+            try:
+                import json
+                with open(self.kb_path, "r", encoding="utf-8") as f:
+                    entries = json.load(f)
+                    self.doc_store = {e["id"]: e for e in entries}
+                logger.info(f"Loaded {len(self.doc_store)} parent documents into doc_store.")
+            except Exception as e:
+                logger.warning(f"Failed to load doc_store: {e}")
+
+    def reload_indexes(self) -> Dict[str, int]:
+        """
+        Hot-reload doc_store, ChromaDB collection handle, and BM25 index in-place.
+        Enables zero-downtime live policy updates without restarting the application.
+        """
+        self._load_doc_store()
+        self.collection = self.chroma_client.get_or_create_collection(name=self.collection_name)
+        self._load_bm25_index()
+        return {
+            "total_documents": len(self.doc_store),
+            "total_chunks": len(self.corpus_chunks),
+        }
 
     def _load_bm25_index(self):
         """Load BM25 sparse index from disk."""
@@ -150,6 +169,7 @@ class HybridRetriever:
     def _build_indexes_if_needed(self):
         """Build both dense and sparse indexes if missing."""
         indexer = KnowledgeBaseIndexer(
+            kb_path=str(self.kb_path),
             chroma_dir=str(self.chroma_dir),
             collection_name=self.collection_name,
             api_key=self.api_key,

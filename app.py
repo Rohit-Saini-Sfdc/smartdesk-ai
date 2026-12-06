@@ -707,7 +707,129 @@ with tab_kb:
 
     st.divider()
 
-    # Browse all 50 policies
+    # Admin: Live Policy Update & Incremental Re-Indexing Panel
+    with st.expander("⚙️ Admin: Edit / Add Policy & Live Re-Index (Incremental Re-Chunking)", expanded=False):
+        st.caption(
+            "Update an existing policy or add a new document directly from the UI. "
+            "SmartDesk AI atomically updates `kb_entries.json`, removes stale chunks, re-chunks & re-embeds "
+            "**only** the changed policy in ChromaDB, refreshes BM25, and hot-reloads the live agent with zero downtime."
+        )
+
+        admin_mode = st.radio(
+            "Action",
+            ["✏️ Edit Existing Policy", "➕ Add New Policy"],
+            horizontal=True,
+            key="kb_admin_mode",
+        )
+
+        domain_options = ["IT Support", "HR Policies", "Onboarding", "Payroll & Compensation"]
+
+        if admin_mode == "✏️ Edit Existing Policy" and kb_entries:
+            policy_labels = [f"{e['id']} · {e['title']}" for e in kb_entries]
+            selected_lbl = st.selectbox("Select Policy to Edit", policy_labels, key="kb_edit_select")
+            selected_idx = policy_labels.index(selected_lbl)
+            target_entry = kb_entries[selected_idx]
+
+            with st.form(key=f"kb_edit_form_{target_entry['id']}"):
+                e_col1, e_col2 = st.columns([1.2, 2.8])
+                with e_col1:
+                    edit_id = st.text_input("Policy ID", value=target_entry["id"], disabled=True)
+                    edit_domain = st.selectbox(
+                        "Domain",
+                        domain_options,
+                        index=domain_options.index(target_entry["domain"]) if target_entry["domain"] in domain_options else 0,
+                    )
+                    edit_category = st.text_input("Category", value=target_entry["category"])
+                with e_col2:
+                    edit_title = st.text_input("Title", value=target_entry["title"])
+                    edit_keywords = st.text_input(
+                        "Keywords (comma-separated)",
+                        value=", ".join(target_entry.get("keywords", [])),
+                    )
+                edit_content = st.text_area("Authoritative Policy Content", value=target_entry["content"], height=160)
+                edit_questions = st.text_area(
+                    "Sample Employee Questions (one per line)",
+                    value="\n".join(target_entry.get("sample_questions", [])),
+                    height=85,
+                )
+
+                save_edit = st.form_submit_button("💾 Save & Re-Chunk / Re-Index Now", type="primary")
+                if save_edit:
+                    updated_entry = {
+                        "id": target_entry["id"],
+                        "domain": edit_domain,
+                        "category": edit_category.strip() or target_entry["category"],
+                        "title": edit_title.strip() or target_entry["title"],
+                        "keywords": [k.strip() for k in edit_keywords.split(",") if k.strip()],
+                        "content": edit_content.strip(),
+                        "sample_questions": [q.strip() for q in edit_questions.splitlines() if q.strip()],
+                    }
+                    with st.spinner(f"Re-chunking & re-indexing {updated_entry['id']} into ChromaDB + BM25..."):
+                        stats = retriever.indexer.upsert_document(updated_entry)
+                        retriever.reload_indexes()
+                        load_kb_entries.clear()
+                    st.success(
+                        f"✅ Updated **{stats['doc_id']}** · Re-chunked into **{stats['chunks_reindexed']} chunks** "
+                        f"(`{', '.join(stats['chunk_ids'])}`) · Hot-reloaded **{stats['total_documents']} policies / "
+                        f"{stats['total_chunks']} chunks** in **{stats['elapsed_ms']} ms**. "
+                        "Ask Tab 1 now to see the updated answer live!"
+                    )
+        else:
+            with st.form(key="kb_add_form", clear_on_submit=True):
+                a_col1, a_col2 = st.columns([1.2, 2.8])
+                with a_col1:
+                    new_id = st.text_input("New Policy ID", placeholder="e.g., IT-16 or HR-16")
+                    new_domain = st.selectbox("Domain", domain_options, key="new_pol_domain")
+                    new_category = st.text_input("Category", placeholder="e.g., AI Tools & Productivity")
+                with a_col2:
+                    new_title = st.text_input("Title", placeholder="e.g., Generative AI Coding Assistant Guidelines")
+                    new_keywords = st.text_input("Keywords (comma-separated)", placeholder="copilot, ai tools, code assistant")
+                new_content = st.text_area(
+                    "Authoritative Policy Content",
+                    placeholder="Write the complete operational rules, caps, URLs, and approval steps...",
+                    height=150,
+                )
+                new_questions = st.text_area(
+                    "Sample Employee Questions (one per line)",
+                    placeholder="Can I use AI coding assistants?\nHow do I request a Copilot license?",
+                    height=85,
+                )
+
+                save_new = st.form_submit_button("➕ Add Policy & Index Immediately", type="primary")
+                if save_new:
+                    if not new_id.strip() or not new_title.strip() or not new_content.strip():
+                        st.error("Policy ID, Title, and Policy Content are required.")
+                    else:
+                        new_entry = {
+                            "id": new_id.strip().upper(),
+                            "domain": new_domain,
+                            "category": new_category.strip() or "General",
+                            "title": new_title.strip(),
+                            "keywords": [k.strip() for k in new_keywords.split(",") if k.strip()],
+                            "content": new_content.strip(),
+                            "sample_questions": [q.strip() for q in new_questions.splitlines() if q.strip()],
+                        }
+                        with st.spinner(f"Chunking & indexing {new_entry['id']} into ChromaDB + BM25..."):
+                            stats = retriever.indexer.upsert_document(new_entry)
+                            retriever.reload_indexes()
+                            load_kb_entries.clear()
+                        st.success(
+                            f"✅ {stats['action'].title()} **{stats['doc_id']}** · Created **{stats['chunks_reindexed']} chunks** "
+                            f"(`{', '.join(stats['chunk_ids'])}`) · Live KB now has **{stats['total_documents']} policies / "
+                            f"{stats['total_chunks']} chunks** (indexed in **{stats['elapsed_ms']} ms**)."
+                        )
+
+        st.markdown("---")
+        if st.button("🔄 Full Re-Index All Policies (Rebuild ChromaDB + BM25)", key="kb_full_reindex"):
+            with st.spinner("Running full re-chunking & re-indexing across all policies..."):
+                doc_cnt, chunk_cnt = retriever.indexer.build_indexes()
+                retriever.reload_indexes()
+                load_kb_entries.clear()
+            st.success(f"✅ Full re-index complete: **{doc_cnt} policies** compiled into **{chunk_cnt} chunks**.")
+
+    st.divider()
+
+    # Browse all policies
     st.markdown(f"#### 📖 Policy Directory ({len(kb_entries)} Indexed Policies)")
     domains = ["All"] + sorted({e["domain"] for e in kb_entries})
     d_col1, d_col2 = st.columns([1.5, 3])

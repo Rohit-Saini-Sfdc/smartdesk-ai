@@ -10,6 +10,7 @@ import logging
 import os
 import pickle
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -259,6 +260,93 @@ class KnowledgeBaseIndexer:
         logger.info(f"Serialized BM25 index to {self.bm25_path}")
 
         return len(documents), len(all_chunks)
+
+    def upsert_document(self, entry: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Incremental single-document update & re-indexing pipeline:
+          1. Atomically updates or appends the policy in kb_entries.json.
+          2. Deletes any previous ChromaDB chunks for doc_id (preventing stale orphans).
+          3. Re-chunks and re-embeds ONLY the modified document into ChromaDB.
+          4. Rebuilds the lightweight BM25 inverted index (<20ms) for exact corpus IDF scores.
+        """
+        start_time = time.perf_counter()
+        doc_id = entry["id"].strip().upper()
+        entry = {**entry, "id": doc_id}
+
+        documents = self.load_documents() if self.kb_path.exists() else []
+        action = "added"
+        updated_docs: List[Dict[str, Any]] = []
+        for existing in documents:
+            if existing["id"].upper() == doc_id:
+                updated_docs.append(entry)
+                action = "updated"
+            else:
+                updated_docs.append(existing)
+        if action == "added":
+            updated_docs.append(entry)
+
+        # 1. Atomically persist updated canonical JSON
+        tmp_path = self.kb_path.with_suffix(".json.tmp")
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(updated_docs, f, indent=2, ensure_ascii=False)
+        tmp_path.replace(self.kb_path)
+
+        # 2. Remove any stale chunks for this doc_id from ChromaDB
+        try:
+            self.collection.delete(where={"doc_id": doc_id})
+        except Exception as exc:
+            logger.debug("No prior ChromaDB chunks to delete for %s: %s", doc_id, exc)
+
+        # 3. Re-chunk & re-embed ONLY this single document
+        new_chunks = self.chunk_document(entry)
+        ids = [c["chunk_id"] for c in new_chunks]
+        texts = [c["text"] for c in new_chunks]
+        metadatas = [
+            {
+                "doc_id": c["doc_id"],
+                "domain": c["domain"],
+                "category": c["category"],
+                "title": c["title"],
+                "type": c["type"],
+            }
+            for c in new_chunks
+        ]
+        embeddings = self.get_embeddings(texts)
+        self.collection.upsert(
+            ids=ids,
+            documents=texts,
+            embeddings=embeddings,
+            metadatas=metadatas,
+        )
+
+        # 4. Rebuild fast in-memory BM25 corpus for exact IDF weights across all policies
+        all_chunks: List[Dict[str, Any]] = []
+        for doc in updated_docs:
+            all_chunks.extend(self.chunk_document(doc))
+        tokenized_corpus = [simple_tokenize(c["text"]) for c in all_chunks]
+        bm25_model = BM25Okapi(tokenized_corpus)
+        with open(self.bm25_path, "wb") as f:
+            pickle.dump({"bm25_model": bm25_model, "chunks": all_chunks}, f)
+
+        elapsed_ms = round((time.perf_counter() - start_time) * 1000, 1)
+        logger.info(
+            "Incremental re-index (%s) for %s: %d chunks updated (total %d docs / %d chunks) in %.1fms",
+            action,
+            doc_id,
+            len(new_chunks),
+            len(updated_docs),
+            len(all_chunks),
+            elapsed_ms,
+        )
+        return {
+            "doc_id": doc_id,
+            "action": action,
+            "chunks_reindexed": len(new_chunks),
+            "chunk_ids": ids,
+            "total_documents": len(updated_docs),
+            "total_chunks": len(all_chunks),
+            "elapsed_ms": elapsed_ms,
+        }
 
 
 if __name__ == "__main__":

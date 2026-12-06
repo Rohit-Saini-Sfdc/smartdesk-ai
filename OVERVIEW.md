@@ -26,7 +26,7 @@ SmartDesk AI sits between employees and IT/HR teams to deflect repetitive questi
 | **Gap Escalation Recall** | 18 deliberate gap queries | **100.0%** (18/18) |
 | **Faithfulness & Answer Relevancy** | 16-query GPT-4o LLM-as-a-Judge | **1.000** / **1.000** |
 | **Citation Accuracy & Zero Hallucination** | 16-query GPT-4o LLM-as-a-Judge | **100.0%** |
-| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, UI) | **100.0%** · **24/24 passing** |
+| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, UI) | **100.0%** · **25/25 passing** |
 
 ---
 
@@ -277,6 +277,26 @@ erDiagram
 | **Ticketing Store** | **GitHub Issues** (Cloud) · **SQLite** (Local) | GitHub Issues acts as the **shared persistent store** between Vertex AI & Cloud Run; SQLite serves local/offline runs (`IT-2847`, `HR-1088`, `HR-1092` seeded). |
 | **Session Memory** | ADK `InMemorySessionService` / Vertex AI | Isolated per-user conversation history, remembered email, and active ticket drafts. |
 
+### Knowledge Base Update & Re-Indexing Lifecycle
+
+How policies stay fresh when HR/IT rules change (without stale chunks or downtime):
+
+```mermaid
+flowchart LR
+    Edit["Policy Update (Tab 3 Admin UI or Git PR / Webhook)"] --> Store["Update Canonical kb_entries.json"]
+    Store --> Del["Delete Old Chunks for doc_id (Zero Orphans)"]
+    Del --> ReChunk["Incremental Re-Chunk (policy_body + faq_keywords)"]
+    ReChunk --> Embed["Re-Embed ONLY Changed Chunks (ChromaDB Upsert)"]
+    ReChunk --> BM25Up["Rebuild Lightweight BM25 Index (<20ms)"]
+    Embed & BM25Up --> Gate{"CI / Prod Quality Gate (Hit@3 & Gap Recall)"}
+    Gate -->|"Local Live"| Reload["Hot-Reload doc_store & Indexes (Zero Restart)"]
+    Gate -->|"GCP Prod"| BlueGreen["Promote Blue/Green Index -> Vertex AI & Cloud Run"]
+```
+
+- **Live In-App Incremental Update (Active Now in Tab 3):** Edits or adds a policy, deletes stale chunks for that `doc_id`, re-embeds **only** those 2–3 chunks (~0.4s), rebuilds BM25 (<20 ms), and hot-reloads the live agent immediately.
+- **GitOps CI Pipeline (Production GCP):** Policy PRs trigger automated `eval_retrieval.py` regression checks before publishing versioned indexes to GCS / Cloud Run / Vertex AI.
+- **Enterprise Scale Patterns:** Content hashing (`sha256`) for Drive/Confluence webhook incremental sync + **Blue/Green index versioning** for 1-second rollback.
+
 ---
 
 ## 8. Deployment Architecture (Local Verified → GCP Split)
@@ -429,6 +449,9 @@ Use these **verified copy-paste prompts** from our automated test & evaluation s
    - Show the **Retrieval (118q)** and **Generation (16q)** scorecards at the top.
    - Run `How do I submit a travel expense reimbursement and what is the daily meal cap?` → **✅ Answer from KB** (`HR-07`, ~`88%` conf, Dense Rank `#1`, BM25 Rank `#1`).
    - Run `Can I take a 9-month unpaid sabbatical?` → **🚨 Escalate to Ticket** (`15%` conf, deliberate gap caught).
+3. **Tab 3 — Demo 5 (Live Policy Update & Re-Chunking):**
+   - Expand **⚙️ Admin: Edit / Add Policy & Live Re-Index** → select `HR-01 · Annual Paid Time Off (PTO) Policy` → update `18 days` to `22 days` → click **`💾 Save & Re-Chunk / Re-Index Now`** (~0.4s incremental update).
+   - Switch to **Tab 1** and ask `How many days of annual PTO do employees get?` → agent immediately cites **22 days** with zero server restart! *(Revert back to `18 days` afterward.)*
 
 ---
 
