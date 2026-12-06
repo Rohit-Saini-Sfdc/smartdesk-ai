@@ -457,6 +457,23 @@ flowchart TD
   - *Retrieval (`HybridRetriever`):* **0 generative LLM calls** — only 1 lightweight **Embedding API** call (`text-embedding-3-small`, ~\$0.000001) + local ChromaDB & BM25.
   - *Agent Turn (`LiteLlm("openai/gpt-4o")`):* **2 GPT-4o LLM calls** — **Call #1** picks the tool & search query; **Call #2** synthesizes the final cited answer (or escalation offer) from tool output.
 
+**Confidence Score Formula & 3-Layer Escalation Defense (How It Works & Why It Helps):**
+
+$$\text{Confidence} = 0.35 \cdot \text{RRF}_{\text{norm}} + 0.30 \cdot \text{DenseSim} + 0.20 \cdot \text{ParentOverlap} + 0.15 \cdot \text{BM25}_{\text{norm}}$$
+
+*(Offline BM25-only fallback shifts weights to `0.50 RRF_norm + 0.30 ParentOverlap + 0.20 BM25_norm`. Worked example — `IT-02` VPN: `0.35(1.0) + 0.30(0.648) + 0.20(0.86) + 0.15(1.0) = 0.867` / `86.7%`.)*
+
+| Defense Layer | Trigger / Logic | What It Solves (Why It Helps) |
+| :--- | :--- | :--- |
+| **Layer 1: Restricted-Topic Escalation Rules** (`deliberate_gaps.json` → `0.15`) | 2+ distinctive non-boilerplate terms match restricted topics (prod AWS root, visas, lost badge, hardware damage). | Solves the **"Adjacent Keyword Trap"** (prevents *"prod AWS root access"* from matching `IT-01` Account Access) and routes straight to the right specialist queue (`DevSecOps`, `Physical Security`, `Legal`). |
+| **Layer 2: Statistical Weak-Signal Cap** (`<= 0.35 < 0.38`) | Low `dense_sim` + low `bm25` + low `parent_overlap` on winning doc. | Catches **brand-new / completely unknown** out-of-scope queries (e.g., *"Weather in Tokyo"*) with zero hardcoded rules. |
+| **Layer 3: LLM Grounding Guardrail** (`prompts.py` · GPT-4o) | GPT-4o inspects the Top 3 full parent policies before answering. | Catches **unknown near-miss queries** that share policy keywords (proven in Step 6 eval: 100% abstention & ticket offer even when Layer 1 did not fire). |
+
+**Where the Confidence Score Is Used Across SmartDesk AI:**
+- **Retrieval Gate (`>= 0.38`):** Decides whether to send Top 3 full policies to GPT-4o or withhold weak chunks and escalate.
+- **Tab 1 & Tab 3 UI:** Displayed on every RAG chat turn (`RAG Confidence: 86.7%`) and visualized live in the Tab 3 Hybrid Search Sandbox.
+- **Observability (`src/observability.py`):** Logged per turn in structured JSON (`rag_confidence`, `escalation_needed`) for GCP Cloud Logging & Monitoring alerts.
+
 *(Scale note: In-memory `rank-bm25` scores 100 chunks in `< 2 ms` with zero I/O; at 100k+ docs, swap to Elasticsearch/OpenSearch's inverted index behind the same `HybridRetriever` interface. ChromaDB HNSW already scales logarithmically; for multi-region scale, swap to Vertex AI Vector Search / pgvector.)*
 
 ---
