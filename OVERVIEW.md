@@ -26,7 +26,7 @@ SmartDesk AI sits between employees and IT/HR teams to deflect repetitive questi
 | **Gap Escalation Recall** | 18 deliberate gap queries | **100.0%** (18/18) |
 | **Faithfulness & Answer Relevancy** | 16-query GPT-4o LLM-as-a-Judge | **1.000** / **1.000** |
 | **Citation Accuracy & Zero Hallucination** | 16-query GPT-4o LLM-as-a-Judge | **100.0%** |
-| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, UI) | **100.0%** · **25/25 passing** |
+| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, UI) | **100.0%** · **26/26 passing** |
 
 ---
 
@@ -69,7 +69,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **Language** | Python 3.12 + Pydantic v2 | Mature AI ecosystem; strict runtime schema validation on all tool payloads. |
 | **Orchestration** | **Google ADK** (`v2.15.1`) | Code-first typed tools, hidden `ToolContext` state, native OTel spans, direct **Vertex AI Agent Engine** deploy. |
-| **LLM** | **GPT-4o** via **LiteLLM** | High tool-calling accuracy + zero vendor lock-in (swap to Gemini/Claude via 1 env var). |
+| **LLM** | **LiteLLM** *(Admin-Configurable: OpenAI, Gemini, Claude, Vertex AI, Ollama)* | Zero vendor lock-in; admins hot-swap provider & model live in **Tab 3** without losing session history. |
 | **Hybrid Search** | **ChromaDB** (`text-embedding-3-small`) + **BM25Okapi** + **RRF** | Combines semantic intent with exact acronym/code lookup (`W-2`, `401(k)`, `GlobalProtect`); **99.0% Hit@1**, \$0 vector DB hosting. |
 | **Ticketing** | **GitHub Issues API v3** + **SQLite** Facade | Real persistent REST API shared across cloud tiers + automatic offline SQLite failover; easily swappable to Jira/ServiceNow. |
 | **Web UI** | **Streamlit** (`v1.67.0`) | Fast unified Python delivery for chat, HITL cards, dashboards, and headless CI testing (`AppTest`). |
@@ -518,6 +518,8 @@ $$\text{Confidence} = 0.35 \cdot \text{RRF}_{\text{norm}} + 0.30 \cdot \text{Den
 3. **Tab 3 — Demo 5 (Live Policy Update & Re-Chunking):**
    - Expand **⚙️ Admin: Edit / Add Policy & Live Re-Index** → select `HR-01 · Annual Paid Time Off (PTO) Policy` → update `18 days` to `22 days` → click **`💾 Save & Re-Chunk / Re-Index Now`** (~0.4s incremental update).
    - Switch to **Tab 1** and ask `How many days of annual PTO do employees get?` → agent immediately cites **22 days** with zero server restart! *(Revert back to `18 days` afterward.)*
+4. **Tab 3 — Demo 6 (Admin Runtime LLM Provider & Model Hot-Swap):**
+   - Expand **🤖 Admin: LLM Provider & Model Configuration** → switch between OpenAI (`gpt-4o` / `gpt-4o-mini`), Google Gemini, Anthropic Claude, Vertex AI, or Ollama → click **`✅ Apply Model Configuration`** to hot-swap models live while preserving active chat memory.
 
 ---
 

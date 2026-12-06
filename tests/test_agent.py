@@ -254,6 +254,29 @@ def test_agent_llm_graceful_fallback_on_persistent_failure(shared_retriever, iso
     assert "4357" in resp.text
 
 
+def test_dynamic_model_provider_registry_and_hot_swap(shared_retriever, isolated_ticketing):
+    """Verify provider/model config helpers and runtime hot-swap preserve ADK session memory."""
+    from src.agent import parse_provider_and_model, resolve_model_string
+
+    assert resolve_model_string("OpenAI", "gpt-4o-mini") == "openai/gpt-4o-mini"
+    assert resolve_model_string("Google Gemini", "gemini-2.5-flash") == "gemini/gemini-2.5-flash"
+    assert resolve_model_string("Custom LiteLLM", "groq/llama-3.3-70b-versatile") == "groq/llama-3.3-70b-versatile"
+    assert parse_provider_and_model("anthropic/claude-3-7-sonnet-20250219") == (
+        "Anthropic Claude",
+        "claude-3-7-sonnet-20250219",
+    )
+
+    agent = SmartDeskAgent(retriever=shared_retriever, ticketing=isolated_ticketing)
+    sid = agent.create_session(employee_email="jane.doe@novatech.com")
+    assert agent.model_name.startswith("openai/")
+
+    # Hot-swap to another model and verify session state is preserved
+    switched = agent.switch_model("openai/gpt-4o-mini")
+    assert switched == "openai/gpt-4o-mini"
+    assert agent.model_name == "openai/gpt-4o-mini"
+    assert agent.get_session_state(session_id=sid)["employee_email"] == "jane.doe@novatech.com"
+
+
 # =============================================================================
 # 2. Live End-to-End Multi-Turn Integration Tests (OpenAI GPT-4o via Google ADK)
 # =============================================================================

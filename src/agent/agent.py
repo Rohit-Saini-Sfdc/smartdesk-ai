@@ -21,6 +21,10 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
+from src.agent.config import (
+    get_default_provider_and_model,
+    resolve_model_string,
+)
 from src.agent.prompts import SMARTDESK_SYSTEM_INSTRUCTION
 from src.agent.tools import SmartDeskTools
 from src.observability import (
@@ -75,16 +79,28 @@ class SmartDeskResponse:
 def create_adk_agent(
     tools_container: SmartDeskTools,
     model_name: Optional[str] = None,
+    api_key: Optional[str] = None,
+    api_base: Optional[str] = None,
 ) -> Agent:
     """
-    Factory function to construct the Google ADK LlmAgent wired with LiteLLM (GPT-4o)
-    and the SmartDesk toolset.
+    Factory function to construct the Google ADK LlmAgent wired with LiteLLM
+    (provider-agnostic) and the SmartDesk toolset.
     """
-    resolved_model = model_name or os.getenv("SMARTDESK_LLM_MODEL", "openai/gpt-4o")
+    if model_name:
+        resolved_model = model_name
+    else:
+        default_provider, default_model = get_default_provider_and_model()
+        resolved_model = resolve_model_string(default_provider, default_model)
+
+    llm_kwargs: Dict[str, Any] = {}
+    if api_key and api_key.strip():
+        llm_kwargs["api_key"] = api_key.strip()
+    if api_base and api_base.strip():
+        llm_kwargs["api_base"] = api_base.strip()
 
     return Agent(
         name="smartdesk_ai_agent",
-        model=LiteLlm(model=resolved_model),
+        model=LiteLlm(model=resolved_model, **llm_kwargs),
         description=(
             "Enterprise IT & HR Operations Agent for NovaTech Solutions. "
             "Resolves policy questions with Hybrid RAG citations, creates HITL-confirmed "
@@ -106,12 +122,20 @@ class SmartDeskAgent:
         retriever: Optional[HybridRetriever] = None,
         ticketing: Optional[TicketingService] = None,
         model_name: Optional[str] = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
         app_name: str = "smartdesk_ai",
         max_retries: int = 3,
         retry_base_delay: float = 0.75,
     ):
         self.app_name = app_name
-        self.model_name = model_name or os.getenv("SMARTDESK_LLM_MODEL", "openai/gpt-4o")
+        if model_name:
+            self.model_name = model_name
+        else:
+            default_provider, default_model = get_default_provider_and_model()
+            self.model_name = resolve_model_string(default_provider, default_model)
+        self._api_key = api_key
+        self._api_base = api_base
         self.max_retries = max(1, max_retries)
         self.retry_base_delay = max(0.0, retry_base_delay)
         configure_gcp_observability(service_name=self.app_name)
@@ -124,6 +148,8 @@ class SmartDeskAgent:
         self.adk_agent = create_adk_agent(
             tools_container=self.tools_container,
             model_name=self.model_name,
+            api_key=self._api_key,
+            api_base=self._api_base,
         )
         self.session_service = InMemorySessionService()
         self.runner = Runner(
@@ -131,6 +157,37 @@ class SmartDeskAgent:
             agent=self.adk_agent,
             session_service=self.session_service,
         )
+
+    def switch_model(
+        self,
+        model_name: str,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+    ) -> str:
+        """
+        Hot-swap the underlying LiteLLM provider/model at runtime without resetting
+        active ADK sessions, conversation history, or pending HITL drafts.
+        """
+        clean_model = model_name.strip()
+        if not clean_model:
+            raise ValueError("model_name must be a non-empty LiteLLM model identifier.")
+
+        self.model_name = clean_model
+        self._api_key = api_key.strip() if api_key and api_key.strip() else None
+        self._api_base = api_base.strip() if api_base and api_base.strip() else None
+        self.adk_agent = create_adk_agent(
+            tools_container=self.tools_container,
+            model_name=self.model_name,
+            api_key=self._api_key,
+            api_base=self._api_base,
+        )
+        self.runner = Runner(
+            app_name=self.app_name,
+            agent=self.adk_agent,
+            session_service=self.session_service,
+        )
+        logger.info("SmartDeskAgent switched runtime LLM to '%s'", self.model_name)
+        return self.model_name
 
     def _default_initial_state(self, employee_email: str = "") -> Dict[str, Any]:
         return {

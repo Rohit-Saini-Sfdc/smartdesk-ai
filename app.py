@@ -13,7 +13,17 @@ from typing import Any, Dict, List
 import streamlit as st
 from dotenv import load_dotenv
 
-from src.agent import SmartDeskAgent, SmartDeskResponse, is_langsmith_enabled
+from src.agent import (
+    PROVIDER_CATALOG,
+    SmartDeskAgent,
+    SmartDeskResponse,
+    get_default_provider_and_model,
+    get_provider_credential_status,
+    is_langsmith_enabled,
+    list_providers,
+    parse_provider_and_model,
+    resolve_model_string,
+)
 from src.observability import get_observability_status
 from src.rag.hybrid_retriever import HybridRetriever
 from src.ticketing.models import TicketPriority, TicketStatus
@@ -207,6 +217,12 @@ def init_session_state() -> None:
     if "sidebar_email" not in st.session_state:
         st.session_state.sidebar_email = ""
 
+    if "llm_provider" not in st.session_state or "llm_session_api_key" not in st.session_state:
+        def_prov, _ = get_default_provider_and_model()
+        st.session_state.llm_provider = def_prov
+        st.session_state.llm_session_api_key = ""
+        st.session_state.llm_api_base = ""
+
 
 def append_agent_response(resp: SmartDeskResponse) -> None:
     st.session_state.messages.append(
@@ -337,17 +353,23 @@ with st.sidebar:
 
     # System Telemetry & Health Indicators
     st.markdown("#### 📡 System Status")
-    has_openai = bool(os.getenv("OPENAI_API_KEY") and not os.getenv("OPENAI_API_KEY", "").startswith("mock_"))
+    active_provider, _ = parse_provider_and_model(agent.model_name)
+    cred_status = get_provider_credential_status(
+        active_provider,
+        session_api_key=st.session_state.get("llm_session_api_key", ""),
+    )
     langsmith_active = obs_status.get("langsmith_enabled", False)
     gcp_trace_active = obs_status.get("gcp_cloud_trace_enabled", False)
     vertex_mode = bool(os.getenv("VERTEX_AGENT_RESOURCE_NAME"))
 
     st.markdown(f"- **Runtime**: `{'Vertex AI Agent Engine' if vertex_mode else 'Local Google ADK'}`")
-    st.markdown(f"- **LLM Model**: `{agent.model_name}` {'🟢' if has_openai else '🟠'}")
+    st.markdown(f"- **LLM Provider**: `{active_provider}`")
+    st.markdown(f"- **LLM Model**: `{agent.model_name}` {'🟢' if cred_status['ready'] else '🟠'}")
     st.markdown(f"- **RAG Index**: `{len(kb_entries)} policies` (ChromaDB + BM25)")
     st.markdown(f"- **Ticketing**: `{'GitHub + SQLite' if ticketing.is_github_active else 'Local SQLite'}`")
     st.markdown(f"- **GCP Cloud Trace**: {'🟢 Active' if gcp_trace_active else '⚪ Ready (GCP Deploy)'}")
     st.markdown(f"- **LangSmith**: {'🟢 Active' if langsmith_active else '⚪ Standby (optional)'}")
+    st.caption("Configure LLM provider/model & live KB policies in **Tab 3**.")
 
 
 # =============================================================================
@@ -722,6 +744,105 @@ with tab_kb:
                 ):
                     st.caption(f"Domain: {ch.domain} · Category: {ch.category} · Chunk ID: {ch.chunk_id}")
                     st.write(ch.text)
+
+    st.divider()
+
+    # Admin: Runtime LLM Provider & Model Configuration (LiteLLM Provider-Agnostic)
+    with st.expander("🤖 Admin: LLM Provider & Model Configuration (Hot-Swap via LiteLLM)", expanded=False):
+        st.caption(
+            "Switch LLM provider or model at runtime without restarting the app or losing active chat sessions. "
+            "API keys entered here stay strictly in memory for the current session and are never written to disk."
+        )
+        curr_provider, curr_short_model = parse_provider_and_model(agent.model_name)
+        providers_list = list_providers()
+        default_prov_idx = providers_list.index(curr_provider) if curr_provider in providers_list else 0
+
+        cfg_col1, cfg_col2 = st.columns([1.4, 2.2])
+        with cfg_col1:
+            selected_provider = st.selectbox(
+                "LLM Provider",
+                providers_list,
+                index=default_prov_idx,
+                key="admin_llm_provider_select",
+            )
+            prov_spec = PROVIDER_CATALOG[selected_provider]
+            st.caption(prov_spec["notes"])
+        with cfg_col2:
+            preset_models = prov_spec.get("models") or []
+            if preset_models:
+                model_options = preset_models + ["Custom model ID..."]
+                default_m_idx = (
+                    preset_models.index(curr_short_model)
+                    if (selected_provider == curr_provider and curr_short_model in preset_models)
+                    else 0
+                )
+                chosen_preset = st.selectbox(
+                    "Model",
+                    model_options,
+                    index=default_m_idx,
+                    key="admin_llm_model_select",
+                )
+                if chosen_preset == "Custom model ID...":
+                    selected_model_id = st.text_input(
+                        "Custom Model ID",
+                        value=curr_short_model if selected_provider == curr_provider else prov_spec["default_model"],
+                        placeholder="e.g., gpt-4.1-mini or gemini-2.5-pro",
+                        key="admin_llm_custom_model",
+                    )
+                else:
+                    selected_model_id = chosen_preset
+            else:
+                selected_model_id = st.text_input(
+                    "LiteLLM Model Identifier (<provider>/<model>)",
+                    value=agent.model_name if selected_provider == curr_provider else prov_spec["default_model"],
+                    placeholder="e.g., groq/llama-3.3-70b-versatile or azure/gpt-4o",
+                    key="admin_llm_raw_model",
+                )
+
+        key_col1, key_col2 = st.columns([2, 1.6])
+        with key_col1:
+            env_hint = prov_spec.get("env_var") or "Provider API Key"
+            session_key_input = st.text_input(
+                f"Session API Key Override ({env_hint}) — optional",
+                value=st.session_state.get("llm_session_api_key", ""),
+                type="password",
+                placeholder="Leave blank to use environment variable",
+                key="admin_llm_key_input",
+            )
+        with key_col2:
+            api_base_input = st.text_input(
+                "Custom API Base URL (optional)",
+                value=st.session_state.get("llm_api_base", ""),
+                placeholder="e.g., http://localhost:11434 for Ollama",
+                key="admin_llm_base_input",
+            )
+
+        preview_route = resolve_model_string(selected_provider, selected_model_id)
+        preview_creds = get_provider_credential_status(selected_provider, session_api_key=session_key_input)
+        cred_badge = (
+            f"🟢 Credentials ready (`{preview_creds['source']}`)"
+            if preview_creds["ready"]
+            else f"🟠 Missing `{preview_creds['env_var']}` (set in `.env` or enter session key above)"
+        )
+        st.markdown(f"**Target LiteLLM Route:** `{preview_route}` &nbsp;·&nbsp; {cred_badge}")
+
+        if st.button("✅ Apply Model Configuration", type="primary", key="apply_llm_config"):
+            if not selected_model_id.strip():
+                st.error("Please enter a valid model identifier.")
+            else:
+                st.session_state.llm_provider = selected_provider
+                st.session_state.llm_session_api_key = session_key_input.strip()
+                st.session_state.llm_api_base = api_base_input.strip()
+                applied = agent.switch_model(
+                    model_name=preview_route,
+                    api_key=session_key_input.strip() or None,
+                    api_base=api_base_input.strip() or None,
+                )
+                st.success(
+                    f"✅ Active LLM hot-swapped to **`{applied}`** ({selected_provider}). "
+                    "Existing chat history & session memory preserved!"
+                )
+                st.rerun()
 
     st.divider()
 
