@@ -364,12 +364,21 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+TAB_CHAT_LABEL = "💬 SmartDesk AI Assistant"
+TAB_TICKETS_LABEL = "🎫 Ticket Management Dashboard"
+TAB_KB_LABEL = "📚 Knowledge Base & Observability Explorer"
+
+tab_param = (st.query_params.get("tab") or "").strip().lower()
+if tab_param == "tickets" or st.query_params.get("id"):
+    default_tab = TAB_TICKETS_LABEL
+elif tab_param == "kb":
+    default_tab = TAB_KB_LABEL
+else:
+    default_tab = TAB_CHAT_LABEL
+
 tab_chat, tab_tickets, tab_kb = st.tabs(
-    [
-        "💬 SmartDesk AI Assistant",
-        "🎫 Ticket Management Dashboard",
-        "📚 Knowledge Base & Observability Explorer",
-    ]
+    [TAB_CHAT_LABEL, TAB_TICKETS_LABEL, TAB_KB_LABEL],
+    default=default_tab,
 )
 
 
@@ -531,8 +540,17 @@ with tab_tickets:
     st.divider()
 
     # Filter bar
+    query_ticket_id = (st.query_params.get("id") or "").strip()
+    if query_ticket_id:
+        banner_l, banner_r = st.columns([4.5, 1.5])
+        with banner_l:
+            st.info(f"🔎 Deep-linked directly to ticket **`{query_ticket_id}`**.")
+        with banner_r:
+            if st.button("✖ Show All Tickets", key="clear_ticket_deeplink", use_container_width=True):
+                st.query_params.clear()
+                st.rerun()
+
     f_col1, f_col2, f_col3 = st.columns([2.5, 1.2, 1.2])
-    query_ticket_id = st.query_params.get("id", "")
     with f_col1:
         search_filter = st.text_input(
             "Filter by Ticket ID, Email, or Title",
