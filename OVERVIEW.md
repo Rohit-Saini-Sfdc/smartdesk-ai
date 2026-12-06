@@ -433,6 +433,30 @@ Use these **verified copy-paste prompts** from our automated test & evaluation s
    *Worked example (`IT-02`):* ChromaDB distance $d = 0.7038 \implies 1 - 0.7038/2 = \mathbf{0.6481}$ (`0.0–1.0` scale, higher = closer meaning).
 4. **Fusion:** ChromaDB's Top 15 (`dense_rank` `#1`–`#15`) and BM25's Top 15 (`sparse_rank` `#1`–`#15`) are fused by **Reciprocal Rank Fusion** into `rrf_score`.
 
+**Two-Stage Cutoff Funnel & Exact API Call Breakdown:**
+
+```mermaid
+flowchart TD
+    KB["100 Indexed Chunks (50 Policies x 2 Chunks)"] --> Dense["ChromaDB HNSW (1 Embedding API Call: text-embedding-3-small)"]
+    KB --> Sparse["BM25Okapi in RAM (Zero API Calls, <2ms)"]
+    Dense --> Cut1A["Cutoff #1: Top 15 Dense Chunks"]
+    Sparse --> Cut1B["Cutoff #1: Top 15 BM25 Chunks"]
+    Cut1A & Cut1B --> RRF["RRF Fusion + Sort (15–30 Candidates)"]
+    RRF --> Dedup["Deduplicate by doc_id (Drop Duplicate _c1/_faq)"]
+    Dedup --> Cut2["Cutoff #2: Final Top 3 Distinct Policies (top_n = 3)"]
+    Cut2 --> Gate{"Confidence >= 0.38 AND Not a Gap?"}
+    Gate -->|"Pass"| Parent["Resolve 3 Full Parent Policies -> GPT-4o Synthesis"]
+    Gate -->|"Fail"| Block["Withhold Weak Chunks -> Send escalation_needed Signal -> GPT-4o Offers Ticket"]
+```
+
+- **Why Top 3 Full Policies Go to GPT-4o:** Guarantees **100.0% Hit@3** and handles cross-policy questions (e.g., VPN + MFA).
+- **If None of the 3 Are Good Enough (2-Layer Safety):**
+  1. *Pre-LLM Gate:* If `confidence < 0.38` or a deliberate gap matches, weak chunks are **withheld** and the tool returns `escalation_needed: true`.
+  2. *LLM Guardrail:* Even if 3 policies pass the gate, `prompts.py` forbids guessing if the specific detail is missing — GPT-4o abstains and offers a ticket.
+- **API Key & Exact Calls per Turn (`OPENAI_API_KEY` from `.env`):**
+  - *Retrieval (`HybridRetriever`):* **0 generative LLM calls** — only 1 lightweight **Embedding API** call (`text-embedding-3-small`, ~\$0.000001) + local ChromaDB & BM25.
+  - *Agent Turn (`LiteLlm("openai/gpt-4o")`):* **2 GPT-4o LLM calls** — **Call #1** picks the tool & search query; **Call #2** synthesizes the final cited answer (or escalation offer) from tool output.
+
 *(Scale note: In-memory `rank-bm25` scores 100 chunks in `< 2 ms` with zero I/O; at 100k+ docs, swap to Elasticsearch/OpenSearch's inverted index behind the same `HybridRetriever` interface. ChromaDB HNSW already scales logarithmically; for multi-region scale, swap to Vertex AI Vector Search / pgvector.)*
 
 ---
