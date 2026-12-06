@@ -418,6 +418,13 @@ Use these **verified copy-paste prompts** from our automated test & evaluation s
 | **`sparse_bm25_score`** | **`rank-bm25` (`BM25Okapi`)** + suffix stemmer | **Unbounded sum** (`0` to `40+`) of rare-word TF-IDF weights across query tokens (e.g., `9.12` on a 4-word query). |
 | **`rrf_score` / `rrf_match_pct`** | Weighted Reciprocal Rank Fusion ($k=60$) | Max ceiling is `1/61 = 0.0164` (`100%` — means **Rank #1 in both engines**); uses ranks so unbounded BM25 never drowns out `0–1` embeddings. |
 
+**When Scores Are Calculated (Indexing Time vs. Retrieval Time):**
+
+| Phase | BM25 (`rank-bm25`) | Dense Vectors (ChromaDB) |
+| :--- | :--- | :--- |
+| **Chunking / Indexing Time** *(Offline / KB Update)* | Pre-computes chunk word counts, corpus IDF rarity weights, and chunk lengths in `bm25_index.pkl` *(no score yet — no query exists)*. | Embeds each chunk once (`text-embedding-3-small`) and stores 1,536-dim vectors in ChromaDB. |
+| **Retrieval Time** *(Live per Query)* | Runs `bm25_model.get_scores(tokens)` live to produce **`sparse_bm25_score`** in `< 2 ms`. | Embeds the live query, computes **`dense_cosine_score`**, and fuses both ranks into **`rrf_score`**. |
+
 ---
 
 ### Demo 2 — Flow B: Knowledge Gaps & HITL Ticket Creation (Tab 1)
