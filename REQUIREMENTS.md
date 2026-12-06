@@ -3,7 +3,7 @@
 **System**: SmartDesk AI  
 **Role**: Enterprise IT & HR Operations Conversational Agent  
 **Target Organization**: NovaTech Solutions (500-Employee Enterprise SaaS)  
-**Status**: All 7 Implementation Milestones Complete Locally (22/22 Tests Passing; Vertex AI Agent Engine + Cloud Run Split Deployment Ready)  
+**Status**: All 7 Implementation Milestones + Enterprise Hardening Complete Locally (43/43 Tests Passing; Vertex AI Agent Engine + Cloud Run Split Deployment Ready)  
 
 ---
 
@@ -171,9 +171,9 @@ Employees must be able to check the status of existing requests at any time.
 ## 6. Target User Experience & UI Tabs
 
 The Streamlit web application provides three specialized tabs:
-- **Tab 1: SmartDesk AI Assistant**: Real-time conversational interface with verified citation pills, tool execution trace inspector, and interactive HITL ticket confirmation cards (`✅ Confirm & Submit Ticket` / `❌ Cancel Draft`).
-- **Tab 2: Ticket Management Dashboard**: Live KPI strip and filterable directory of all tickets by Ticket ID, email, title, status (`Open`, `In Progress`, `Resolved`, `Closed`), and priority, with chronological technician comments and inline comment posting.
-- **Tab 3: Knowledge Base & Observability Explorer**: Retrieval benchmark scorecard, interactive Live Hybrid Search & Confidence Gate Sandbox, searchable directory of all 50 indexed policies, and deliberate gap reference.
+- **Tab 1: SmartDesk AI Assistant**: Real-time conversational interface with verified citation pills, dense/BM25/RRF tool execution trace inspector, interactive HITL ticket confirmation cards (`✅ Confirm & Submit Ticket` / `❌ Cancel Draft`), and inline **👍 / 👎** self-improvement feedback controls.
+- **Tab 2: Ticket Management Dashboard**: Live KPI strip, deep-link tab routing (`?tab=tickets&id=...`), filterable ticket directory by Ticket ID, email, title, status (`Open`, `In Progress`, `Resolved`, `Closed`), and priority, with chronological technician comments and inline comment posting.
+- **Tab 3: Knowledge Base & Observability Explorer**: Retrieval (118q) & Generation (16q) scorecards, interactive Live Hybrid Search & Confidence Gate Sandbox (showing Dense, BM25 & RRF scores), **Admin Feedback Triage & CSV/JSON Eval Export**, **Admin LLM Provider/Model Hot-Swap** (`🌐 App-Wide` vs `👤 Session`), **Admin Live Incremental Policy Re-Indexing**, and searchable 50-policy + 6-gap directory.
 
 ---
 
@@ -182,9 +182,11 @@ The Streamlit web application provides three specialized tabs:
 | Requirement Area | Implementation Artifact | Verification Status |
 | :--- | :--- | :--- |
 | **3.1.1 Knowledge Coverage (50 Policies + 6 Gaps)** | `data/knowledge_base/kb_entries.json`, `deliberate_gaps.json`, `scripts/generate_kb.py` | ✅ Verified (100% domain & topic coverage) |
-| **3.1.2–3.1.3 Hybrid RAG & Confidence Gate** | `src/rag/indexer.py`, `src/rag/hybrid_retriever.py`, `tests/eval_retrieval.py` | ✅ Verified (99.0% Hit@1, 100.0% Hit@3, 0.995 MRR, 100.0% Gap Recall) |
-| **3.2–3.3 Ticketing Adapter (Write & Read)** | `src/ticketing/` (`models.py`, `sqlite_backend.py`, `github_backend.py`, `service.py`) | ✅ Verified (`tests/test_ticketing.py` — 7/7 passing) |
-| **3.2.2 & 3.4 ADK Agent, HITL Gate & Memory** | `src/agent/` (`prompts.py`, `tools.py`, `agent.py`) | ✅ Verified (`tests/test_agent.py` — 9/9 unit & live GPT-4o flows passing) |
-| **6. Multi-Tab Streamlit Web Application** | `app.py`, `.streamlit/config.toml` | ✅ Verified (`tests/test_ui.py` — 2/2 AppTest UI tests passing, live at `http://localhost:8501`) |
-| **End-to-End Generation Eval & Unified Observability** | `tests/eval_generation.py`, `tests/test_e2e_integration.py`, `src/observability.py` | ✅ Verified (1.000 Faithfulness, 1.000 Relevancy, 100% Citation & Zero-Hallucination, 22/22 pytest passing) |
-| **Enterprise Split GCP Deployment & Docker** | `deploy/` (`vertex_agent_app.py`, `deploy_vertex_agent.py`, `deploy_cloud_run.sh`), `Dockerfile`, `docker-compose.yml`, `.env.example` | ✅ Packaged Locally (Ready for GCP rollout) |
+| **3.1.2–3.1.3 Hybrid RAG, Confidence Gate & Live Re-Index** | `src/rag/indexer.py` (`upsert_document`), `src/rag/hybrid_retriever.py` (`reload_indexes`), `tests/eval_retrieval.py` | ✅ Verified (99.0% Hit@1, 100.0% Hit@3, 0.995 MRR, 100.0% Gap Recall, live incremental re-index tested) |
+| **3.2–3.3 Ticketing Adapter (Write & Read)** | `src/ticketing/` (`models.py`, `sqlite_backend.py`, `github_backend.py`, `service.py`) | ✅ Verified (`tests/test_ticketing.py` — 7/7 passing; 3 seeded tickets incl. multi-ticket `jane.doe@novatech.com`) |
+| **3.2.2 & 3.4 ADK Agent, HITL Gate, Retry & Model Config** | `src/agent/` (`config.py`, `prompts.py`, `tools.py`, `agent.py`) | ✅ Verified (`tests/test_agent.py` — 12/12 unit, retry/fallback, hot-swap & live flows passing) |
+| **Pre-Validation Input Security Guardrail** | `src/security.py`, `tests/test_security.py` | ✅ Verified (16/16 prompt injection, jailbreak, SQL/XSS & zero-LLM-call tests passing) |
+| **Closed-Loop Feedback & Self-Improvement** | `src/feedback.py` (`data/feedback.db`), Tab 1 👍/👎, Tab 3 Admin Triage & Export | ✅ Verified (`test_feedback_loop_storage_triage_and_eval_export` passing) |
+| **6. Multi-Tab Streamlit Web Application** | `app.py`, `.streamlit/config.toml` | ✅ Verified (`tests/test_ui.py` — 2/2 AppTest UI tests passing, deep-links verified, live at `http://localhost:8501`) |
+| **End-to-End Generation Eval & Unified Observability** | `tests/eval_generation.py`, `tests/test_e2e_integration.py`, `src/observability.py` | ✅ Verified (1.000 Faithfulness, 1.000 Relevancy, 100% Citation & Zero-Hallucination, **43/43** pytest passing) |
+| **Enterprise Split GCP Deployment & Docker** | `deploy/` (`vertex_agent_app.py`, `deploy_vertex_agent.py`, `deploy_cloud_run.sh`), `Dockerfile`, `docker-compose.yml`, `.env.example` | ✅ Packaged Locally (Secret Manager wired on both tiers; ready for GCP rollout) |

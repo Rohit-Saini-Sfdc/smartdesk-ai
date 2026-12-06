@@ -33,6 +33,7 @@ from src.observability import (
     log_turn_telemetry,
 )
 from src.rag.hybrid_retriever import HybridRetriever
+from src.security import InputSecurityGuardrail
 from src.ticketing.service import TicketingService
 
 load_dotenv()
@@ -138,6 +139,7 @@ class SmartDeskAgent:
         self._api_base = api_base
         self.max_retries = max(1, max_retries)
         self.retry_base_delay = max(0.0, retry_base_delay)
+        self.security_guardrail = InputSecurityGuardrail()
         configure_gcp_observability(service_name=self.app_name)
         self.retriever = retriever or HybridRetriever()
         self.ticketing = ticketing or TicketingService()
@@ -335,6 +337,38 @@ class SmartDeskAgent:
             session_id=session_id,
             employee_email=employee_email,
         )
+
+        # Pre-Validation Input Security Guardrail (< 1 ms, zero LLM cost)
+        sec_result = self.security_guardrail.validate(message=message, session_id=session_id)
+        if not sec_result.allowed:
+            latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            state = self.get_session_state(session_id=session_id, user_id=user_id)
+            log_turn_telemetry(
+                session_id=session_id,
+                model_name=self.model_name,
+                tools_called=[f"security_blocked:{sec_result.threat_type}"],
+                confidence=None,
+                escalation_needed=False,
+                latency_ms=latency_ms,
+            )
+            return SmartDeskResponse(
+                text=sec_result.safe_refusal_message,
+                session_id=session_id,
+                tool_calls=[
+                    {
+                        "name": "input_security_guardrail",
+                        "args": {"action": "blocked"},
+                        "response": {
+                            "allowed": False,
+                            "threat_type": sec_result.threat_type,
+                            "matched_rule": sec_result.matched_rule,
+                        },
+                    }
+                ],
+                employee_email=state.get("employee_email") or None,
+                latency_ms=latency_ms,
+                langsmith_traced=is_langsmith_enabled(),
+            )
 
         user_content = types.Content(
             role="user",

@@ -77,10 +77,10 @@ flowchart TD
 | **Step 1** | Knowledge Base & Escalation Gaps | ✅ Complete | 50 policies across 4 domains + 6 deliberate escalation gaps |
 | **Step 2** | Hybrid RAG Pipeline & Retrieval Eval | ✅ Complete | **99.0%** Hit@1 · **100.0%** Hit@3 · **0.995** MRR · **100.0%** Gap Recall (118 queries) |
 | **Step 3** | Dual-Backend Ticketing Adapter | ✅ Complete | GitHub Issues REST API + SQLite failover · **7/7** tests passing |
-| **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | GPT-4o via LiteLLM · 5 tools + programmatic HITL guardrail · **9/9** unit & live tests passing |
-| **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + HITL card, Ticket Tracker, Hybrid RAG Sandbox & Scorecards · **2/2** AppTest UI tests passing |
-| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **22/22** pytest passing |
-| **Step 7** | GCP Split Architecture & Docker | ✅ Ready Locally | Vertex AI Agent Engine + Cloud Run scripts, `Dockerfile`, `docker-compose.yml`, OTel GCP Cloud Trace |
+| **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | Provider-agnostic LiteLLM · 5 tools + HITL & security guardrails + LLM retry/fallback · **12/12** tests passing |
+| **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + HITL + 👍/👎 Feedback, Ticket Dashboard (`?tab=tickets`), Admin LLM Hot-Swap & Live KB Re-Index · **2/2** AppTest UI tests |
+| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **43/43** pytest passing |
+| **Step 7** | GCP Split Architecture & Security | ✅ Ready Locally | Vertex AI Agent Engine + Cloud Run + Secret Manager, `src/security.py` pre-validator (**16/16** security tests), `Dockerfile`, OTel Cloud Trace |
 
 ---
 
@@ -88,22 +88,22 @@ flowchart TD
 
 ```text
 smartdesk-ai/
-├── app.py                              # Multi-tab Streamlit web application
+├── app.py                              # Multi-tab Streamlit web app (Chat, HITL, 👍/👎 Feedback, Admin LLM & Live Re-Index)
 ├── Dockerfile                          # Production container image for Cloud Run & local Docker
 ├── docker-compose.yml                  # Local Docker Compose orchestration
-├── .env.example                        # Environment template (OpenAI, GitHub, GCP, LangSmith)
+├── .env.example                        # Environment template (LLM Providers, GitHub, GCP, LangSmith)
 ├── README.md                           # Project overview, benchmarks, quickstart & GCP runbook
-├── OVERVIEW.md                         # Executive Functional & Technical Architecture Overview (presentation doc)
+├── OVERVIEW.md                         # Executive & Technical Demo Guide (11 Mermaid diagrams + 8 live demos)
 ├── REQUIREMENTS.md                     # Product Requirements Document (PRD)
-├── journey.md                          # Chronological progress & Architecture Decisions (AD-01..AD-12)
+├── journey.md                          # Chronological progress & Architecture Decisions (AD-01..AD-17)
 ├── requirements.txt                    # Project dependencies
 ├── pytest.ini                          # Pytest path & discovery configuration
 ├── .streamlit/
 │   └── config.toml                     # Enterprise light-slate UI theme
 ├── deploy/
 │   ├── vertex_agent_app.py             # Vertex AI Agent Engine AdkApp wrapper (GCP Cloud Trace enabled)
-│   ├── deploy_vertex_agent.py          # Vertex AI Agent Engine deployment script
-│   └── deploy_cloud_run.sh             # Google Cloud Run Streamlit deployment script (Secret Manager)
+│   ├── deploy_vertex_agent.py          # Vertex AI Agent Engine deployment script (Secret Manager wired)
+│   └── deploy_cloud_run.sh             # Google Cloud Run Streamlit deployment script (Secret Manager wired)
 ├── scripts/
 │   └── generate_kb.py                  # Compiles domain Markdown docs from canonical JSON
 ├── data/
@@ -116,27 +116,31 @@ smartdesk-ai/
 ├── src/
 │   ├── __init__.py
 │   ├── observability.py                # Unified GCP Cloud Trace (OTel), JSON Cloud Logging & LangSmith
+│   ├── security.py                     # Pre-validation Input Security Guardrail (prompt injection, jailbreak, SQL/XSS)
+│   ├── feedback.py                     # Closed-loop 👍/👎 FeedbackStore (SQLite, triage, CSV & regression eval JSON)
 │   ├── rag/
 │   │   ├── __init__.py
-│   │   ├── indexer.py                  # Dual-chunking (policy_body + faq_keywords), ChromaDB & BM25
-│   │   └── hybrid_retriever.py         # Dual search, RRF fusion, calibrated confidence gate & parent docs
+│   │   ├── indexer.py                  # Dual-chunking + incremental upsert_document(), ChromaDB & BM25
+│   │   └── hybrid_retriever.py         # Dual search, RRF fusion, dense/BM25 trace scores, confidence gate & hot-reload
 │   ├── ticketing/
 │   │   ├── __init__.py
 │   │   ├── models.py                   # Pydantic ticket schemas & enums
-│   │   ├── sqlite_backend.py           # Local SQLite database + seeded sample tickets (IT-2847, HR-1092)
+│   │   ├── sqlite_backend.py           # Local SQLite DB + 3 seeded tickets (IT-2847, HR-1088, HR-1092)
 │   │   ├── github_backend.py           # GitHub Issues REST API v3 adapter with embedded JSON metadata
 │   │   └── service.py                  # Resilient dual-backend TicketingService facade
 │   └── agent/
 │       ├── __init__.py
+│       ├── config.py                   # Dynamic LLM Provider & Model registry (OpenAI, Gemini, Claude, Vertex, Ollama)
 │       ├── prompts.py                  # Enterprise persona, zero-hallucination & HITL instructions, SLAs
 │       ├── tools.py                    # 5 Google ADK tools with ToolContext state & HITL guardrail
-│       └── agent.py                    # SmartDeskAgent (Google ADK + LiteLLM GPT-4o + telemetry)
+│       └── agent.py                    # SmartDeskAgent (ADK + LiteLLM hot-swap + security + retry/fallback)
 └── tests/
     ├── eval_retrieval.py               # 118-query quantitative Hybrid RAG retrieval benchmark
     ├── eval_generation.py              # 16-query LLM-as-a-Judge Faithfulness & Relevancy benchmark
     ├── test_ticketing.py               # 7 ticketing unit & GitHub failover tests
-    ├── test_agent.py                   # 6 tool/HITL unit tests + 3 live multi-turn GPT-4o flows
-    ├── test_e2e_integration.py         # 4 offline failover, observability & cross-flow memory tests
+    ├── test_agent.py                   # 9 tool/HITL/retry/hot-swap unit tests + 3 live multi-turn flows
+    ├── test_e2e_integration.py         # 6 offline failover, observability, live re-index, feedback & cross-flow tests
+    ├── test_security.py                # 16 prompt injection, jailbreak, SQL/XSS & zero-LLM-call security tests
     └── test_ui.py                      # 2 headless Streamlit AppTest UI verification tests
 ```
 
@@ -248,12 +252,14 @@ Local container testing is also available via `docker compose up --build`.
 ---
 
 ## Architecture & Design Decisions Summary
-Full chronological logs and architectural rationale (**AD-01** through **AD-12**) are documented in [`journey.md`](journey.md). Highlights:
-- **Dual-Chunking & Parent Document Retrieval (AD-07)**: Indexes both `policy_body` and synthetic `faq_keywords` chunks to overcome query-document asymmetry while always passing 100% of the complete parent policy to the LLM.
-- **Resilient Dual-Backend Ticketing (AD-08)**: Embeds lossless JSON metadata (`<!-- smartdesk_meta: {...} -->`) in GitHub Issues and fails over seamlessly to local SQLite on any network or auth error.
-- **Two-Stage Programmatic HITL Guardrail (AD-09)**: Combines `draft_support_ticket` + `create_support_ticket(user_confirmed=True)` backed by Google ADK `ToolContext.state`, powering both conversational confirmation and interactive Streamlit Approve/Cancel cards.
-- **Enterprise Split Cloud Architecture & Native GCP Observability (AD-11)**: Separates Vertex AI Agent Engine (managed ADK runtime) from Cloud Run (Streamlit UI) with OpenTelemetry → GCP Cloud Trace, structured JSON Cloud Logging, and optional LangSmith tracing.
-- **Eval-Driven Confidence Gate Calibration (AD-12)**: Step 6 LLM-as-a-Judge auditing identified and resolved paraphrased-query false escalations using parent-doc overlap + ChromaDB cosine similarity, achieving `1.000` Faithfulness and `1.000` Answer Relevancy.
+Full chronological logs and architectural rationale (**AD-01** through **AD-17**) are documented in [`journey.md`](journey.md) and presented visually in [`OVERVIEW.md`](OVERVIEW.md). Highlights:
+- **Dual-Chunking & Parent Document Retrieval (AD-07):** Indexes both `policy_body` and synthetic `faq_keywords` chunks to overcome query-document asymmetry while always passing 100% of the complete parent policy to the LLM.
+- **Resilient Dual-Backend Ticketing (AD-08 & AD-13):** Embeds lossless JSON metadata (`<!-- smartdesk_meta: {...} -->`) in GitHub Issues (shared persistent store across Vertex AI + Cloud Run via Secret Manager) with automatic SQLite failover.
+- **Two-Stage Programmatic HITL Guardrail (AD-09):** Combines `draft_support_ticket` + `create_support_ticket(user_confirmed=True)` backed by Google ADK `ToolContext.state`, powering both conversational confirmation and interactive Streamlit Approve/Cancel cards.
+- **Enterprise Split Cloud Architecture & Native GCP Observability (AD-11):** Separates Vertex AI Agent Engine (managed ADK runtime) from Cloud Run (Streamlit UI) with OpenTelemetry → GCP Cloud Trace, structured JSON Cloud Logging, and optional LangSmith tracing.
+- **Eval-Driven Confidence Gate Calibration (AD-12):** Step 6 LLM-as-a-Judge auditing identified and resolved paraphrased-query false escalations using parent-doc overlap + ChromaDB cosine similarity, achieving `1.000` Faithfulness and `1.000` Answer Relevancy.
+- **Zero-Downtime Admin Operations (AD-14, AD-15, AD-16):** Live incremental policy re-chunking/re-indexing (`upsert_document()` + `reload_indexes()`), Admin LLM Provider/Model hot-swap (`🌐 App-Wide` vs `👤 Session`) via LiteLLM, and closed-loop 👍/👎 human feedback with CSV/JSON regression eval export.
+- **Pre-Validation Input Security Guardrail (AD-17):** Synchronous `< 1 ms` pre-validator (`src/security.py`) blocking prompt injections, jailbreaks, HITL bypass, secret exfiltration, and SQL/XSS payloads with zero LLM calls and structured security audit logs.
 
 ---
 
