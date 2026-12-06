@@ -201,7 +201,36 @@ GITHUB_REPO_NAME=your_repo_name
 .venv/bin/python tests/eval_generation.py
 ```
 
-### 6. Target Cloud Deployment (Vertex AI Agent Engine + Cloud Run)
+### 6. Sample Conversation Flows
+
+#### Flow A — Grounded Policy Resolution (Hybrid RAG + Citation)
+> **Employee:** *How many days of annual PTO do NovaTech employees get per year, and how many can carry over?*  
+> **SmartDesk AI:** Full-time NovaTech employees receive **18 days of annual Paid Time Off (PTO)** per calendar year (accrued monthly at 1.5 days/month). Up to **5 unused PTO days** may be carried over into the next calendar year, and carried-over days must be used by March 31.  
+> `[Source: HR-01 — Annual Paid Time Off (PTO) Policy]`
+
+#### Flow B — Knowledge Gap Escalation + Human-in-the-Loop (HITL) Confirmation
+> **Employee:** *My laptop screen has been flickering nonstop since this morning and I can't work. My email is dev.ops@novatech.com.*  
+> **SmartDesk AI:** I'm sorry to hear about your display issue. Hardware malfunctions require hands-on IT Desktop Support rather than policy self-service. Here is the support ticket I will create for you:
+> - **Employee Email:** `dev.ops@novatech.com`
+> - **Title:** Laptop Display Constantly Flickering
+> - **Category:** IT Support | **Priority:** High
+> - **Description:** Employee reports nonstop flickering on laptop screen since morning despite restarting twice, blocking work.
+>
+> *Shall I go ahead and submit this support ticket?* *(Also displays interactive **Confirm & Submit / Cancel** buttons in Tab 1)*  
+> **Employee:** *Yes, please go ahead.*  
+> **SmartDesk AI:** Your support ticket **IT-3004** has been created (`Open`). Priority SLA: target first response within **2 business hours**.
+
+#### Flow C — Real-Time Multi-Ticket Status Tracking (Session Memory)
+> **Employee:** *Can you check the status of my open tickets? My email is jane.doe@novatech.com.*  
+> **SmartDesk AI:** I found **2 tickets** linked to `jane.doe@novatech.com`:
+> 1. **`IT-2847` — Monitor Flickering Issue** (`In Progress` · High) — *Latest IT update (Marcus Vance): "Replacement 4K Dell UltraSharp monitor ordered from depot, scheduled delivery by Thursday."*
+> 2. **`HR-1088` — Client Dinner Receipt Clarification** (`Open` · Low) — *Latest Expense Ops update (Priya Nair): "Assigned to Expense Ops queue; please attach the itemized restaurant receipt in Concur."*
+>
+> Would you like to add a follow-up note to either ticket?
+
+---
+
+### 7. Target Cloud Deployment (Vertex AI Agent Engine + Cloud Run)
 When ready to deploy to Google Cloud (GCP):
 ```bash
 # 1. Deploy Google ADK Agent to Vertex AI Agent Engine (with native GCP Cloud Trace & Logging)

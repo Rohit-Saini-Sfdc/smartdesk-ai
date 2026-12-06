@@ -107,9 +107,13 @@ class SmartDeskAgent:
         ticketing: Optional[TicketingService] = None,
         model_name: Optional[str] = None,
         app_name: str = "smartdesk_ai",
+        max_retries: int = 3,
+        retry_base_delay: float = 0.75,
     ):
         self.app_name = app_name
         self.model_name = model_name or os.getenv("SMARTDESK_LLM_MODEL", "openai/gpt-4o")
+        self.max_retries = max(1, max_retries)
+        self.retry_base_delay = max(0.0, retry_base_delay)
         configure_gcp_observability(service_name=self.app_name)
         self.retriever = retriever or HybridRetriever()
         self.ticketing = ticketing or TicketingService()
@@ -284,42 +288,89 @@ class SmartDeskAgent:
         final_text_parts: List[str] = []
         rag_used_this_turn = False
         created_ticket_this_turn: Optional[Dict[str, Any]] = None
+        last_error: Optional[Exception] = None
 
-        events = self.runner.run(
-            user_id=user_id,
-            session_id=session_id,
-            new_message=user_content,
-        )
-
-        for event in events:
-            # Capture tool invocations
-            for fc in event.get_function_calls():
-                tool_calls_log.append(
-                    {
-                        "name": fc.name,
-                        "args": dict(fc.args) if fc.args else {},
-                        "response": None,
-                    }
+        for attempt in range(self.max_retries):
+            tool_calls_log = []
+            final_text_parts = []
+            rag_used_this_turn = False
+            created_ticket_this_turn = None
+            try:
+                events = self.runner.run(
+                    user_id=user_id,
+                    session_id=session_id,
+                    new_message=user_content,
                 )
-                if fc.name == "search_knowledge_base":
-                    rag_used_this_turn = True
 
-            # Capture tool outputs
-            for fr in event.get_function_responses():
-                resp_dict = dict(fr.response) if fr.response else {}
-                # Attach response to the matching pending tool call entry
-                for entry in reversed(tool_calls_log):
-                    if entry["name"] == fr.name and entry["response"] is None:
-                        entry["response"] = resp_dict
-                        break
-                if fr.name == "create_support_ticket" and resp_dict.get("status") == "created":
-                    created_ticket_this_turn = resp_dict
+                for event in events:
+                    # Capture tool invocations
+                    for fc in event.get_function_calls():
+                        tool_calls_log.append(
+                            {
+                                "name": fc.name,
+                                "args": dict(fc.args) if fc.args else {},
+                                "response": None,
+                            }
+                        )
+                        if fc.name == "search_knowledge_base":
+                            rag_used_this_turn = True
 
-            # Capture final assistant text
-            if event.is_final_response() and event.content and event.content.parts:
-                for part in event.content.parts:
-                    if getattr(part, "text", None):
-                        final_text_parts.append(part.text)
+                    # Capture tool outputs
+                    for fr in event.get_function_responses():
+                        resp_dict = dict(fr.response) if fr.response else {}
+                        # Attach response to the matching pending tool call entry
+                        for entry in reversed(tool_calls_log):
+                            if entry["name"] == fr.name and entry["response"] is None:
+                                entry["response"] = resp_dict
+                                break
+                        if fr.name == "create_support_ticket" and resp_dict.get("status") == "created":
+                            created_ticket_this_turn = resp_dict
+
+                    # Capture final assistant text
+                    if event.is_final_response() and event.content and event.content.parts:
+                        for part in event.content.parts:
+                            if getattr(part, "text", None):
+                                final_text_parts.append(part.text)
+
+                last_error = None
+                break
+            except Exception as exc:
+                last_error = exc
+                logger.warning(
+                    "SmartDeskAgent LLM turn attempt %d/%d failed: %s",
+                    attempt + 1,
+                    self.max_retries,
+                    exc,
+                )
+                if attempt + 1 < self.max_retries and self.retry_base_delay > 0:
+                    time.sleep(self.retry_base_delay * (2 ** attempt))
+
+        if last_error is not None:
+            latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            state = self.get_session_state(session_id=session_id, user_id=user_id)
+            log_turn_telemetry(
+                session_id=session_id,
+                model_name=self.model_name,
+                tools_called=["llm_fallback"],
+                confidence=None,
+                escalation_needed=True,
+                latency_ms=latency_ms,
+            )
+            return SmartDeskResponse(
+                text=(
+                    "I'm sorry — I ran into a temporary connectivity issue reaching the AI service "
+                    "after multiple retry attempts. Please try your request again in a moment. "
+                    "If this is urgent, you can contact the 24/7 IT Helpdesk at extension 4357 (HELP) "
+                    "or check existing tickets in the **Ticket Management Dashboard** tab."
+                ),
+                session_id=session_id,
+                tool_calls=tool_calls_log,
+                escalation_needed=True,
+                pending_ticket_draft=state.get("pending_ticket_draft"),
+                employee_email=state.get("employee_email") or None,
+                latency_ms=latency_ms,
+                langsmith_traced=is_langsmith_enabled(),
+            )
 
         latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
         state = self.get_session_state(session_id=session_id, user_id=user_id)

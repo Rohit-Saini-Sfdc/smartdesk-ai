@@ -55,15 +55,35 @@ def deploy_to_vertex_agent_engine() -> None:
 
     adk_app = build_vertex_adk_app(enable_tracing=True)
 
+    use_secret_manager = os.getenv("USE_GCP_SECRET_MANAGER", "true").lower() == "true"
+
     env_vars = {
-        "OPENAI_API_KEY": openai_key,
+        "OPENAI_API_KEY": (
+            {"secret": "OPENAI_API_KEY", "version": "latest"}
+            if use_secret_manager
+            else openai_key
+        ),
         "SMARTDESK_LLM_MODEL": os.getenv("SMARTDESK_LLM_MODEL", "openai/gpt-4o"),
         "GCP_CLOUD_TRACE_ENABLED": "true",
         "GOOGLE_CLOUD_PROJECT": project_id,
     }
-    for opt_key in ("GITHUB_TOKEN", "GITHUB_REPO_OWNER", "GITHUB_REPO_NAME", "LANGSMITH_TRACING", "LANGSMITH_API_KEY", "LANGSMITH_PROJECT"):
-        if os.getenv(opt_key):
-            env_vars[opt_key] = os.getenv(opt_key)
+
+    # Wire shared GitHub Issues ticketing store (persistent across stateless Vertex AI & Cloud Run tiers)
+    if os.getenv("GITHUB_REPO_OWNER") and os.getenv("GITHUB_REPO_NAME"):
+        env_vars["GITHUB_REPO_OWNER"] = os.getenv("GITHUB_REPO_OWNER")
+        env_vars["GITHUB_REPO_NAME"] = os.getenv("GITHUB_REPO_NAME")
+        if use_secret_manager:
+            env_vars["GITHUB_TOKEN"] = {"secret": "GITHUB_TOKEN", "version": "latest"}
+        elif os.getenv("GITHUB_TOKEN"):
+            env_vars["GITHUB_TOKEN"] = os.getenv("GITHUB_TOKEN")
+
+    if os.getenv("LANGSMITH_TRACING", "").lower() == "true":
+        env_vars["LANGSMITH_TRACING"] = "true"
+        env_vars["LANGSMITH_PROJECT"] = os.getenv("LANGSMITH_PROJECT", "smartdesk-ai")
+        if use_secret_manager:
+            env_vars["LANGSMITH_API_KEY"] = {"secret": "LANGSMITH_API_KEY", "version": "latest"}
+        elif os.getenv("LANGSMITH_API_KEY"):
+            env_vars["LANGSMITH_API_KEY"] = os.getenv("LANGSMITH_API_KEY")
 
     print(f"Deploying SmartDesk AI to Vertex AI Agent Engine ({project_id} / {location})...")
     remote_agent = agent_engines.create(

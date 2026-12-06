@@ -146,14 +146,16 @@ def test_tool_check_ticket_status_and_session_memory(smartdesk_tools):
     missing = smartdesk_tools.check_ticket_status(tool_context=ctx)
     assert missing["status"] == "email_required"
 
-    # Lookup by email fetches Jane Doe's seeded ticket and remembers email
+    # Lookup by email fetches Jane Doe's seeded tickets (multi-ticket scenario) and remembers email
     jane_res = smartdesk_tools.check_ticket_status(
         tool_context=ctx,
         employee_email="jane.doe@novatech.com",
     )
     assert jane_res["status"] == "found"
-    assert jane_res["count"] >= 1
-    assert jane_res["tickets"][0]["ticket_id"] == "IT-2847"
+    assert jane_res["count"] == 2
+    ticket_ids = [t["ticket_id"] for t in jane_res["tickets"]]
+    assert ticket_ids[0] == "IT-2847"
+    assert "HR-1088" in ticket_ids
     assert ctx.state["employee_email"] == "jane.doe@novatech.com"
 
     # Subsequent call WITHOUT email reuses session memory
@@ -194,6 +196,62 @@ def test_agent_session_lifecycle(shared_retriever, isolated_ticketing):
 
     agent.reset_session(session_id=sid)
     assert agent.get_session_state(session_id=sid)["employee_email"] == ""
+
+
+def test_agent_llm_retry_recovers_on_transient_error(shared_retriever, isolated_ticketing):
+    """Verify SmartDeskAgent retries transient LLM failures and recovers seamlessly."""
+    from unittest.mock import MagicMock, patch
+
+    agent = SmartDeskAgent(
+        retriever=shared_retriever,
+        ticketing=isolated_ticketing,
+        max_retries=3,
+        retry_base_delay=0.0,
+    )
+    sid = agent.create_session()
+
+    fake_event = MagicMock()
+    fake_event.get_function_calls.return_value = []
+    fake_event.get_function_responses.return_value = []
+    fake_event.is_final_response.return_value = True
+    fake_part = MagicMock()
+    fake_part.text = "Recovered response after transient retry."
+    fake_event.content = MagicMock(parts=[fake_part])
+
+    call_count = {"n": 0}
+
+    def flaky_run(*args, **kwargs):
+        call_count["n"] += 1
+        if call_count["n"] == 1:
+            raise RuntimeError("429 Too Many Requests")
+        return [fake_event]
+
+    with patch.object(agent.runner, "run", side_effect=flaky_run):
+        resp = agent.chat(message="Hello", session_id=sid)
+
+    assert call_count["n"] == 2
+    assert "Recovered response" in resp.text
+
+
+def test_agent_llm_graceful_fallback_on_persistent_failure(shared_retriever, isolated_ticketing):
+    """Verify SmartDeskAgent returns a polite fallback response when all LLM retries fail."""
+    from unittest.mock import patch
+
+    agent = SmartDeskAgent(
+        retriever=shared_retriever,
+        ticketing=isolated_ticketing,
+        max_retries=2,
+        retry_base_delay=0.0,
+    )
+    sid = agent.create_session()
+
+    with patch.object(agent.runner, "run", side_effect=ConnectionError("Upstream LLM unreachable")):
+        resp = agent.chat(message="How do I reset my password?", session_id=sid)
+
+    assert resp is not None
+    assert resp.escalation_needed is True
+    assert "temporary connectivity issue" in resp.text.lower()
+    assert "4357" in resp.text
 
 
 # =============================================================================

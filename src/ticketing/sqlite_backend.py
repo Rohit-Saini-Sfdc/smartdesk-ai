@@ -71,7 +71,33 @@ class SQLiteBackend:
             count = cursor.fetchone()[0]
             if count == 0:
                 now = datetime.now(timezone.utc).isoformat()
-                # Sample 1: Jane Doe's open monitor ticket (Matching Flow C from specification)
+                # Sample 1: Jane Doe's HR reimbursement ticket (inserted first so IT-2847 remains most recent)
+                cursor.execute("""
+                    INSERT INTO tickets (ticket_ref, employee_email, title, description, category, priority, status, created_at, updated_at, url)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    "HR-1088",
+                    "jane.doe@novatech.com",
+                    "Client Dinner Receipt Clarification",
+                    "Requesting confirmation on splitting a client dinner receipt in SAP Concur across two cost centers.",
+                    "HR Policies",
+                    "Low",
+                    TicketStatus.OPEN.value,
+                    now,
+                    now,
+                    "http://localhost:8501/?tab=tickets&id=HR-1088"
+                ))
+                cursor.execute("""
+                    INSERT INTO comments (ticket_ref, author, comment, created_at)
+                    VALUES (?, ?, ?, ?)
+                """, (
+                    "HR-1088",
+                    "Priya Nair (Finance & Expenses)",
+                    "Assigned to Expense Ops queue; please attach the itemized restaurant receipt in Concur.",
+                    now
+                ))
+
+                # Sample 2: Jane Doe's open monitor ticket (Matching Flow C from specification)
                 cursor.execute("""
                     INSERT INTO tickets (ticket_ref, employee_email, title, description, category, priority, status, created_at, updated_at, url)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -97,7 +123,7 @@ class SQLiteBackend:
                     now
                 ))
 
-                # Sample 2: Alex Smith's HR parental leave ticket
+                # Sample 3: Alex Smith's HR parental leave ticket
                 cursor.execute("""
                     INSERT INTO tickets (ticket_ref, employee_email, title, description, category, priority, status, created_at, updated_at, url)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
