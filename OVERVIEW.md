@@ -410,6 +410,14 @@ Use these **verified copy-paste prompts** from our automated test & evaluation s
 
 *Point out:* Citation pills under each answer + expandable **Inspect Agent Tool Execution Trace** showing `search_knowledge_base`.
 
+**How to Read the Trace Scores (Demo Q&A Cheat-Sheet):**
+
+| Trace Field | Library / Source | Scale & Meaning |
+| :--- | :--- | :--- |
+| **`dense_cosine_score`** | ChromaDB + OpenAI `text-embedding-3-small` | `0.0 – 1.0` semantic similarity (`1 - L2_dist / 2`); higher = closer meaning. |
+| **`sparse_bm25_score`** | **`rank-bm25` (`BM25Okapi`)** + suffix stemmer | **Unbounded sum** (`0` to `40+`) of rare-word TF-IDF weights across query tokens (e.g., `9.12` on a 4-word query). |
+| **`rrf_score` / `rrf_match_pct`** | Weighted Reciprocal Rank Fusion ($k=60$) | Max ceiling is `1/61 = 0.0164` (`100%` — means **Rank #1 in both engines**); uses ranks so unbounded BM25 never drowns out `0–1` embeddings. |
+
 ---
 
 ### Demo 2 — Flow B: Knowledge Gaps & HITL Ticket Creation (Tab 1)
