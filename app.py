@@ -24,6 +24,11 @@ from src.agent import (
     parse_provider_and_model,
     resolve_model_string,
 )
+from src.feedback import (
+    FEEDBACK_ISSUE_CATEGORIES,
+    FEEDBACK_STATUSES,
+    FeedbackStore,
+)
 from src.observability import get_observability_status
 from src.rag.hybrid_retriever import HybridRetriever
 from src.ticketing.models import TicketPriority, TicketStatus
@@ -144,6 +149,11 @@ def get_ticketing_service() -> TicketingService:
 
 
 @st.cache_resource
+def get_feedback_store() -> FeedbackStore:
+    return FeedbackStore()
+
+
+@st.cache_resource
 def get_global_llm_config() -> Dict[str, Any]:
     """
     Application-wide runtime LLM configuration shared across all browser sessions
@@ -258,17 +268,22 @@ def init_session_state() -> None:
         st.session_state.sidebar_email = ""
 
 
-def append_agent_response(resp: SmartDeskResponse) -> None:
+def append_agent_response(resp: SmartDeskResponse, user_query: str = "") -> None:
+    agent: SmartDeskAgent = st.session_state.agent
     st.session_state.messages.append(
         {
             "role": "assistant",
             "content": resp.text,
+            "user_query": user_query,
+            "model_name": agent.model_name,
             "sources": resp.sources,
             "tool_calls": resp.tool_calls,
             "confidence": resp.confidence,
             "latency_ms": resp.latency_ms,
             "created_ticket": resp.created_ticket,
             "escalation_needed": resp.escalation_needed,
+            "feedback_given": None,
+            "show_down_form": False,
         }
     )
     if resp.employee_email and not st.session_state.sidebar_email:
@@ -287,7 +302,7 @@ def handle_user_message(prompt_text: str) -> None:
             session_id=st.session_state.session_id,
             employee_email=st.session_state.sidebar_email,
         )
-    append_agent_response(resp)
+    append_agent_response(resp, user_query=prompt_clean)
 
 
 def render_status_pill(status: str) -> str:
@@ -323,6 +338,7 @@ def render_priority_pill(priority: str) -> str:
 init_session_state()
 retriever = get_retriever()
 ticketing = get_ticketing_service()
+feedback_store = get_feedback_store()
 agent: SmartDeskAgent = st.session_state.agent
 kb_entries = load_kb_entries()
 deliberate_gaps = load_deliberate_gaps()
@@ -519,6 +535,74 @@ with tab_chat:
                                     if "context" in resp_preview and len(str(resp_preview["context"])) > 350:
                                         resp_preview["context"] = str(resp_preview["context"])[:350] + "... [truncated]"
                                     st.json(resp_preview)
+
+                # Inline 👍 / 👎 Self-Improvement Feedback Loop (skip initial welcome message)
+                if idx > 0:
+                    fb_given = msg.get("feedback_given")
+                    if fb_given == "up":
+                        st.caption("✅ Thanks for your feedback! Marked helpful (👍).")
+                    elif fb_given == "down":
+                        st.caption("📝 Feedback logged (👎) for Admin review & prompt/KB improvement.")
+                    else:
+                        fb_c1, fb_c2, _ = st.columns([0.9, 1.3, 5.5])
+                        with fb_c1:
+                            if st.button("👍 Helpful", key=f"fb_up_{idx}", use_container_width=True):
+                                feedback_store.submit_feedback(
+                                    session_id=st.session_state.session_id,
+                                    rating="up",
+                                    user_query=msg.get("user_query", ""),
+                                    assistant_response=msg.get("content", ""),
+                                    model_name=msg.get("model_name", agent.model_name),
+                                    employee_email=st.session_state.sidebar_email,
+                                    rag_confidence=msg.get("confidence"),
+                                    cited_sources=[s["doc_id"] for s in sources],
+                                    tools_called=[tc["name"] for tc in tool_calls],
+                                )
+                                msg["feedback_given"] = "up"
+                                msg["show_down_form"] = False
+                                st.rerun()
+                        with fb_c2:
+                            if st.button("👎 Needs Work", key=f"fb_down_{idx}", use_container_width=True):
+                                msg["show_down_form"] = not msg.get("show_down_form", False)
+                                st.rerun()
+
+                        if msg.get("show_down_form"):
+                            with st.form(key=f"fb_down_form_{idx}"):
+                                fb_cat = st.selectbox(
+                                    "What went wrong?",
+                                    FEEDBACK_ISSUE_CATEGORIES,
+                                    key=f"fb_cat_{idx}",
+                                )
+                                fb_note = st.text_input(
+                                    "Additional details (optional — helps admins debug prompt or policy)",
+                                    placeholder="e.g., Quoted outdated PTO cap or missed VPN split-tunnel rule",
+                                    key=f"fb_note_{idx}",
+                                )
+                                sub_col1, sub_col2 = st.columns([1.4, 1.0])
+                                with sub_col1:
+                                    submitted_fb = st.form_submit_button("📩 Submit Feedback", type="primary")
+                                with sub_col2:
+                                    cancelled_fb = st.form_submit_button("Cancel")
+                                if submitted_fb:
+                                    feedback_store.submit_feedback(
+                                        session_id=st.session_state.session_id,
+                                        rating="down",
+                                        user_query=msg.get("user_query", ""),
+                                        assistant_response=msg.get("content", ""),
+                                        model_name=msg.get("model_name", agent.model_name),
+                                        employee_email=st.session_state.sidebar_email,
+                                        issue_category=fb_cat,
+                                        comment=fb_note,
+                                        rag_confidence=msg.get("confidence"),
+                                        cited_sources=[s["doc_id"] for s in sources],
+                                        tools_called=[tc["name"] for tc in tool_calls],
+                                    )
+                                    msg["feedback_given"] = "down"
+                                    msg["show_down_form"] = False
+                                    st.rerun()
+                                if cancelled_fb:
+                                    msg["show_down_form"] = False
+                                    st.rerun()
 
     # Interactive Human-in-the-Loop (HITL) Confirmation Card
     live_state = agent.get_session_state(session_id=st.session_state.session_id)
@@ -785,6 +869,104 @@ with tab_kb:
                 ):
                     st.caption(f"Domain: {ch.domain} · Category: {ch.category} · Chunk ID: {ch.chunk_id}")
                     st.write(ch.text)
+
+    st.divider()
+
+    # Admin: Closed-Loop User Feedback Analytics, Triage & Eval Export
+    fb_summary = feedback_store.get_summary_metrics()
+    fb_header_badge = (
+        f"({fb_summary['total']} logged · {fb_summary['open_investigations']} open 👎)"
+        if fb_summary["total"] > 0
+        else "(Ready — collect 👍 / 👎 in Tab 1)"
+    )
+    with st.expander(f"📊 Admin: User Feedback Loop & Debugging Report {fb_header_badge}", expanded=False):
+        st.caption(
+            "Tracks employee 👍 / 👎 feedback alongside exact query, AI answer, active model, RAG confidence, "
+            "and tool traces so admins can triage prompt/policy issues and export thumbs-down cases into regression evals."
+        )
+
+        fm1, fm2, fm3, fm4 = st.columns(4)
+        fm1.metric("Total Feedback", fb_summary["total"])
+        fm2.metric("CSAT Score (👍 %)", f"{fb_summary['csat_pct']:.1f}%" if fb_summary["total"] else "—")
+        fm3.metric("Thumbs Down (👎)", fb_summary["thumbs_down"])
+        fm4.metric("Open Investigations", fb_summary["open_investigations"])
+
+        if fb_summary["down_by_category"]:
+            st.markdown(
+                "**Top Thumbs-Down Issue Categories:** "
+                + " · ".join(f"`{cat}` ({cnt})" for cat, cnt in fb_summary["down_by_category"].items())
+            )
+
+        # Export buttons for reporting & regression eval flywheel
+        exp_c1, exp_c2 = st.columns(2)
+        with exp_c1:
+            st.download_button(
+                "📥 Download Full Feedback Report (CSV)",
+                data=feedback_store.export_csv(),
+                file_name="smartdesk_feedback_report.csv",
+                mime="text/csv",
+                use_container_width=True,
+                key="dl_feedback_csv",
+            )
+        with exp_c2:
+            st.download_button(
+                "🧪 Export 👎 Cases as Regression Evals (JSON)",
+                data=feedback_store.export_regression_eval_json(),
+                file_name="smartdesk_regression_eval_candidates.json",
+                mime="application/json",
+                use_container_width=True,
+                key="dl_feedback_eval_json",
+            )
+
+        st.markdown("---")
+        ff1, ff2 = st.columns(2)
+        with ff1:
+            fb_rating_choice = st.selectbox(
+                "Filter by Rating",
+                ["All", "👎 Down Only", "👍 Up Only"],
+                key="admin_fb_rating_filter",
+            )
+        with ff2:
+            fb_status_choice = st.selectbox(
+                "Filter by Triage Status",
+                ["All"] + FEEDBACK_STATUSES,
+                key="admin_fb_status_filter",
+            )
+
+        rating_arg = "down" if "Down" in fb_rating_choice else ("up" if "Up" in fb_rating_choice else "All")
+        fb_rows = feedback_store.list_feedback(rating_filter=rating_arg, status_filter=fb_status_choice, limit=50)
+
+        if not fb_rows:
+            st.info("No feedback records match the current filters. Submit 👍 or 👎 on any Tab 1 answer to populate this report.")
+        else:
+            for rec in fb_rows:
+                icon = "👍" if rec["rating"] == "up" else "👎"
+                conf_txt = f"{rec['rag_confidence']:.1%}" if rec["rag_confidence"] is not None else "N/A"
+                st.markdown(
+                    f"**#{rec['id']} {icon} [{rec['status']}] · {rec['issue_category']}**  "
+                    f"— Model: `{rec['model_name']}` · RAG Conf: `{conf_txt}` · "
+                    f"_{rec['created_at'][:19].replace('T', ' ')} UTC_"
+                )
+                st.markdown(f"- **User Query (`{rec['employee_email']}`):** {rec['user_query'] or '*(N/A)*'}")
+                if rec["comment"]:
+                    st.markdown(f"- **User Feedback Note:** _{rec['comment']}_")
+                st.markdown(
+                    f"- **Tools:** `{', '.join(rec['tools_called']) or 'None'}` · "
+                    f"**Cited Sources:** `{', '.join(rec['cited_sources']) or 'None'}`"
+                )
+                st.caption(f"AI Response Preview: {rec['assistant_response'][:260]}{'...' if len(rec['assistant_response']) > 260 else ''}")
+
+                if rec["rating"] == "down":
+                    t_c1, t_c2, _ = st.columns([1.2, 1.2, 4.0])
+                    with t_c1:
+                        if rec["status"] != "Reviewed" and st.button("🔎 Mark Reviewed", key=f"fb_rev_{rec['id']}", use_container_width=True):
+                            feedback_store.update_status(rec["id"], "Reviewed")
+                            st.rerun()
+                    with t_c2:
+                        if rec["status"] != "Resolved" and st.button("✅ Mark Resolved", key=f"fb_res_{rec['id']}", use_container_width=True):
+                            feedback_store.update_status(rec["id"], "Resolved")
+                            st.rerun()
+                st.markdown("---")
 
     st.divider()
 

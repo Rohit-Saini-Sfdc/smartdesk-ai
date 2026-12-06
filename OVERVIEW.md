@@ -26,7 +26,7 @@ SmartDesk AI sits between employees and IT/HR teams to deflect repetitive questi
 | **Gap Escalation Recall** | 18 deliberate gap queries | **100.0%** (18/18) |
 | **Faithfulness & Answer Relevancy** | 16-query GPT-4o LLM-as-a-Judge | **1.000** / **1.000** |
 | **Citation Accuracy & Zero Hallucination** | 16-query GPT-4o LLM-as-a-Judge | **100.0%** |
-| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, UI) | **100.0%** · **26/26 passing** |
+| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, UI) | **100.0%** · **27/27 passing** |
 
 ---
 
@@ -391,7 +391,8 @@ flowchart TD
 | **Distributed Tracing** | **GCP Cloud Trace** (native ADK OTel) | Turn waterfall, GPT-4o latency, token usage, and every tool span. |
 | **Structured Logs & Alerts** | **GCP Cloud Logging** + **Monitoring** | JSON per turn (`session_id`, `tools`, `confidence`, `escalation`, `latency_ms`) + P95 alerts. |
 | **Prompt Replay (Optional)** | **LangSmith** (`@traceable`) | Multi-turn chain replay when `LANGSMITH_TRACING=true`. |
-| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 118-query retrieval stats, 16-query LLM Judge stats, 24 automated tests. |
+| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 118-query retrieval stats, 16-query LLM Judge stats, 27 automated tests. |
+| **Self-Improvement Feedback Loop** | Tab 1 **👍 / 👎** + `src/feedback.py` (`feedback.db`) + Tab 3 Triage | Captures user rating, issue category, note, query, AI answer, model, RAG confidence & sources; exports **CSV reports** and **JSON regression eval candidates** + emits Cloud Logging telemetry. |
 
 ---
 
@@ -520,6 +521,8 @@ $$\text{Confidence} = 0.35 \cdot \text{RRF}_{\text{norm}} + 0.30 \cdot \text{Den
    - Switch to **Tab 1** and ask `How many days of annual PTO do employees get?` → agent immediately cites **22 days** with zero server restart! *(Revert back to `18 days` afterward.)*
 4. **Tab 3 — Demo 6 (Admin Runtime LLM Provider & Model Hot-Swap):**
    - Expand **🤖 Admin: LLM Provider & Model Configuration** → switch between OpenAI (`gpt-4o` / `gpt-4o-mini`), Google Gemini, Anthropic Claude, Vertex AI, or Ollama → choose **`🌐 All Users (Application-Wide)`** or **`👤 My Session Only`** → click **`✅ Apply Model Configuration`** to hot-swap models live while preserving active chat memory.
+5. **Tab 1 + Tab 3 — Demo 7 (Closed-Loop 👍 / 👎 Feedback & Self-Improvement Flywheel):**
+   - Click **`👍 Helpful`** or **`👎 Needs Work`** under any Tab 1 answer (select an issue category & note on 👎) → open **Tab 3 → 📊 Admin: User Feedback Loop & Debugging Report** to view CSAT metrics, inspect exact query/model/confidence context, triage (`Reviewed` / `Resolved`), and download **CSV** or **Regression Eval JSON**!
 
 ---
 

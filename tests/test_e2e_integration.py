@@ -200,3 +200,67 @@ def test_incremental_policy_upsert_and_live_hot_reload():
         assert "18 days" not in res_after.formatted_context
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def test_feedback_loop_storage_triage_and_eval_export():
+    """Verify 👍 / 👎 persistence, CSAT metrics, admin triage, CSV report, and regression eval JSON export."""
+    import json
+    from src.feedback import FeedbackStore
+
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
+        temp_db = f.name
+
+    try:
+        store = FeedbackStore(db_path=temp_db)
+
+        # Submit 1 positive and 1 negative feedback with debugging context
+        id_up = store.submit_feedback(
+            session_id="sess_fb_1",
+            rating="up",
+            user_query="How do I connect to the VPN?",
+            assistant_response="Use GlobalProtect at vpn.novatech.com.",
+            model_name="openai/gpt-4o",
+            employee_email="jane.doe@novatech.com",
+            rag_confidence=0.867,
+            cited_sources=["IT-02"],
+            tools_called=["search_knowledge_base"],
+        )
+        id_down = store.submit_feedback(
+            session_id="sess_fb_1",
+            rating="down",
+            user_query="What is the international travel per diem?",
+            assistant_response="Meal cap is $85/day.",
+            model_name="gemini/gemini-2.5-flash",
+            employee_email="alex.smith@novatech.com",
+            issue_category="Missing Context / Retrieval Miss",
+            comment="Did not mention international currency conversion rules.",
+            rag_confidence=0.62,
+            cited_sources=["HR-07"],
+            tools_called=["search_knowledge_base"],
+        )
+
+        summary = store.get_summary_metrics()
+        assert summary["total"] == 2
+        assert summary["thumbs_up"] == 1
+        assert summary["thumbs_down"] == 1
+        assert summary["csat_pct"] == 50.0
+        assert summary["open_investigations"] == 1
+
+        # Triage thumbs-down item to Resolved
+        assert store.update_status(id_down, "Reviewed") is True
+        assert store.update_status(id_down, "Resolved") is True
+        assert store.get_summary_metrics()["open_investigations"] == 0
+
+        # Verify CSV export & Regression Eval JSON export
+        csv_text = store.export_csv()
+        assert "international travel per diem" in csv_text
+        assert "gemini/gemini-2.5-flash" in csv_text
+
+        eval_payload = json.loads(store.export_regression_eval_json())
+        assert eval_payload["total_regression_candidates"] == 1
+        assert eval_payload["cases"][0]["issue_category"] == "Missing Context / Retrieval Miss"
+        assert eval_payload["cases"][0]["query"] == "What is the international travel per diem?"
+        assert id_up != id_down
+    finally:
+        if os.path.exists(temp_db):
+            os.remove(temp_db)
