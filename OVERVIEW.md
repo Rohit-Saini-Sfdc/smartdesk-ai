@@ -423,7 +423,9 @@ Use these **verified copy-paste prompts** from our automated test & evaluation s
 | Phase | BM25 (`rank-bm25`) | Dense Vectors (ChromaDB) |
 | :--- | :--- | :--- |
 | **Chunking / Indexing Time** *(Offline / KB Update)* | Pre-computes chunk word counts, corpus IDF rarity weights, and chunk lengths in `bm25_index.pkl` *(no score yet — no query exists)*. | Embeds each chunk once (`text-embedding-3-small`) and stores 1,536-dim vectors in ChromaDB. |
-| **Retrieval Time** *(Live per Query)* | Runs `bm25_model.get_scores(tokens)` live to produce **`sparse_bm25_score`** in `< 2 ms`. | Embeds the live query, computes **`dense_cosine_score`**, and fuses both ranks into **`rrf_score`**. |
+| **Retrieval Time** *(Live per Query)* | Tokenizes query → `bm25_model.get_scores(tokens)` scores **all 100 chunks in RAM** (using IDF, term frequency & chunk length from `bm25_index.pkl`), sorts & takes **Top 15** in `< 2 ms`. | Embeds the live query, computes **`dense_cosine_score`** for **Top 15** via ChromaDB HNSW, and fuses both rank lists into **`rrf_score`**. |
+
+*(Scale note: In-memory `rank-bm25` scores 100 chunks in `< 2 ms` with zero I/O; at 100k+ docs, swap to Elasticsearch/OpenSearch's inverted index behind the same `HybridRetriever` interface.)*
 
 ---
 
