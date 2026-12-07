@@ -1,8 +1,9 @@
 # SmartDesk AI — Executive & Technical Demo Guide
 
 **System:** SmartDesk AI · Tier-1 IT & HR Operations Agent (*NovaTech Solutions*, 500 employees)  
+**Live Deployment:** https://smartdesk-ai-novatech.streamlit.app/ *(Streamlit Community Cloud + GitHub Issues Ticketing)*  
 **Core Stack:** Python 3.12 · Google ADK · GPT-4o (LiteLLM) · Hybrid RAG (ChromaDB + BM25) · Streamlit  
-**Cloud Target:** **Vertex AI Agent Engine + Cloud Run** (Enterprise Split) · GCP Cloud Trace & Logging
+**Enterprise Cloud Target:** **Vertex AI Agent Engine + Cloud Run** (Enterprise Split) · GCP Cloud Trace & Logging
 
 ---
 
@@ -327,7 +328,7 @@ flowchart LR
 | Environment | Runtime | Artifacts |
 | :--- | :--- | :--- |
 | **Local Dev (Live Now)** | Streamlit + ADK + SQLite at `http://localhost:8501` | `app.py`, `.env.example` |
-| **Streamlit Community Cloud** *(Fastest Live URL)* | Free GitHub-connected cloud app (`share.streamlit.io`) · Python 3.12 · `st.secrets` auto-synced to env + cold-boot auto-indexing | `app.py`, `requirements.txt`, `.streamlit/config.toml` |
+| **Streamlit Community Cloud** *(✅ Live)* | Live at [smartdesk-ai-novatech.streamlit.app](https://smartdesk-ai-novatech.streamlit.app/) · Python 3.12 · `st.secrets` + live GitHub Issues ticketing + cold-boot auto-indexing | `app.py`, `requirements.txt`, `.streamlit/config.toml` |
 | **Local Container / Render / HF Spaces** | Portable Docker container honoring `${PORT}` (`8501` / `7860`) | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml) |
 | **GCP Agent Tier** *(Enterprise Split)* | Managed ADK on **Vertex AI Agent Engine** | [`deploy/vertex_agent_app.py`](deploy/vertex_agent_app.py), [`deploy/deploy_vertex_agent.py`](deploy/deploy_vertex_agent.py) |
 | **GCP Web Tier** *(Enterprise Split)* | Serverless **Cloud Run** (`2 GiB`, scale 0–5, Secret Manager) | [`deploy/deploy_cloud_run.sh`](deploy/deploy_cloud_run.sh) |
@@ -336,7 +337,7 @@ flowchart LR
 
 | Platform | Setup Time | Cost | Ideal Use Case | Persistence Strategy |
 | :--- | :--- | :--- | :--- | :--- |
-| **Streamlit Community Cloud** | ~2 min | Free | Instant live HTTPS demo URL from GitHub (`Rohit-Saini-Sfdc/smartdesk-ai`) | Auto-indexes KB on boot; add `GITHUB_TOKEN` in Secrets for persistent tickets |
+| **Streamlit Community Cloud** *(✅ Live)* | ~2 min | Free | Live HTTPS demo at [smartdesk-ai-novatech.streamlit.app](https://smartdesk-ai-novatech.streamlit.app/) from `Rohit-Saini-Sfdc/smartdesk-ai` | Auto-indexes KB on boot; wired to `GITHUB_TOKEN` in Secrets for persistent GitHub Issues tickets |
 | **Google Cloud Run + Vertex AI** | ~5–10 min | Free tier / Pay-per-use | Enterprise production with **GCP Cloud Trace, Cloud Logging, Model Armor & IAP SSO** | Shared **GitHub Issues** (or Cloud SQL / Firestore) via Secret Manager |
 | **Hugging Face Spaces (Docker)** | ~5 min | Free (16 GB RAM) | Public/private Docker AI showcase | Uses existing `Dockerfile` (`PORT=7860`) + Secrets |
 | **Render / Railway (Docker)** | ~5 min | Free / \$5/mo | Git-push container deploys with optional persistent volume | Attached disk keeps SQLite (`tickets.db`, `feedback.db`, `analytics.db`) across restarts |
@@ -392,7 +393,7 @@ flowchart TD
     subgraph EvalCI ["Automated Quality Gates"]
         RetEval["eval_retrieval.py (118q)"] --> RetJSON["retrieval_eval_report.json"]
         GenEval["eval_generation.py (16q Judge)"] --> GenJSON["generation_eval_report.json"]
-        Pytest["pytest -v (43 Tests)"]
+        Pytest["pytest -v (48 Tests)"]
     end
 
     RetJSON & GenJSON --> Tab3["Streamlit Tab 3: Live Scorecards"]
@@ -403,13 +404,13 @@ flowchart TD
 | **Distributed Tracing** | **GCP Cloud Trace** (native ADK OTel) | Turn waterfall, GPT-4o latency, token usage, and every tool span. |
 | **Structured Logs & Alerts** | **GCP Cloud Logging** + **Monitoring** | JSON per turn (`session_id`, `tools`, `confidence`, `escalation`, `latency_ms`) + P95 alerts. |
 | **Prompt Replay (Optional)** | **LangSmith** (`@traceable`) | Multi-turn chain replay when `LANGSMITH_TRACING=true`. |
-| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 118-query retrieval stats, 16-query LLM Judge stats, 43 automated tests. |
+| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 118-query retrieval stats, 16-query LLM Judge stats, 48 automated tests. |
 | **Self-Improvement Feedback Loop** | Tab 1 **👍 / 👎** + `src/feedback.py` (`feedback.db`) + Tab 3 Triage | Captures user rating, issue category, note, query, AI answer, model, RAG confidence & sources; exports **CSV reports** and **JSON regression eval candidates** + emits Cloud Logging telemetry. |
 | **Dynamic Trending FAQs (30d)** | `src/faq_analytics.py` (`analytics.db`) + Sidebar + Tab 3 Analytics | Groups differently phrased questions by #1 matched `doc_id` (1×/session, rolling 30d, excludes blocks/escalations) and displays PII-safe canonical questions with frequency badges (`3×`) + CSV export. |
 
 ---
 
-# Part 3: Live Demo Playbook (`http://localhost:8501`)
+# Part 3: Live Demo Playbook ([`smartdesk-ai-novatech.streamlit.app`](https://smartdesk-ai-novatech.streamlit.app/) / `http://localhost:8501`)
 
 Use these **verified copy-paste prompts** from our automated test & evaluation suites to demo every capability in ~4 minutes.
 
@@ -543,4 +544,4 @@ $$\text{Confidence} = 0.35 \cdot \text{RRF}_{\text{norm}} + 0.30 \cdot \text{Den
 
 ---
 
-*See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-13`) and [`README.md`](README.md) for quickstart & sample flows.*
+*See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-20`) and [`README.md`](README.md) for quickstart & sample flows.*

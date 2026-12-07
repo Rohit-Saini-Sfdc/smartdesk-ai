@@ -1,5 +1,7 @@
 # SmartDesk AI — Intelligent IT & HR Operations Agent
 
+**Live App:** https://smartdesk-ai-novatech.streamlit.app/ *(Streamlit Community Cloud + live GitHub Issues ticketing)*
+
 **SmartDesk AI** is an enterprise conversational operations agent designed as a first-line support tier for employee IT and HR services. Built for *NovaTech Solutions* (a fictional 500-employee enterprise SaaS), SmartDesk AI resolves repetitive questions from a curated knowledge base, autonomously escalates unresolvable queries by opening support tickets, and enables employees to track ticket status in real-time.
 
 ---
@@ -79,8 +81,8 @@ flowchart TD
 | **Step 3** | Dual-Backend Ticketing Adapter | ✅ Complete | GitHub Issues REST API + SQLite failover · **7/7** tests passing |
 | **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | Provider-agnostic LiteLLM · 5 tools + HITL & security guardrails + LLM retry/fallback · **12/12** tests passing |
 | **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + HITL + 👍/👎 Feedback, Ticket Dashboard (`?tab=tickets`), Admin LLM Hot-Swap & Live KB Re-Index · **2/2** AppTest UI tests |
-| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **43/43** pytest passing |
-| **Step 7** | GCP Split Architecture & Security | ✅ Ready Locally | Vertex AI Agent Engine + Cloud Run + Secret Manager, `src/security.py` pre-validator (**16/16** security tests), `Dockerfile`, OTel Cloud Trace |
+| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **48/48** pytest passing |
+| **Step 7** | Cloud Deployment & Security | ✅ Live on Streamlit Cloud | Live at [smartdesk-ai-novatech.streamlit.app](https://smartdesk-ai-novatech.streamlit.app/) (GitHub Issues ticketing) + GCP Vertex AI Agent Engine & Cloud Run scripts ready |
 
 ---
 
