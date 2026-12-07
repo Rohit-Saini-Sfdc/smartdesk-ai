@@ -93,7 +93,7 @@ def test_session_budget_caps(monkeypatch):
 def test_streamlit_access_gate_blocks_and_unlocks(monkeypatch):
     """Headless UI test proving app.py gates unauthenticated visitors and unlocks with the right code."""
     monkeypatch.setenv("APP_ACCESS_CODE", "unit-test-pass-99")
-    monkeypatch.delenv("ALLOWED_EMAILS", raising=False)
+    monkeypatch.setenv("ALLOWED_EMAILS", "")
 
     at = AppTest.from_file(APP_PATH, default_timeout=20)
     at.run()

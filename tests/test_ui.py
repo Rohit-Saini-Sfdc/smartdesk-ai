@@ -10,8 +10,11 @@ from streamlit.testing.v1 import AppTest
 APP_PATH = Path(__file__).resolve().parent.parent / "app.py"
 
 
-def test_streamlit_app_initial_render():
+def test_streamlit_app_initial_render(monkeypatch):
     """Verify app.py boots cleanly with all 3 tabs, KPI metrics, and policy directory."""
+    # Disable optional access gate during UI render test even if .env sets APP_ACCESS_CODE
+    monkeypatch.setenv("APP_ACCESS_CODE", "")
+    monkeypatch.setenv("ALLOWED_EMAILS", "")
     at = AppTest.from_file(str(APP_PATH), default_timeout=30)
     at.run()
 
@@ -21,8 +24,10 @@ def test_streamlit_app_initial_render():
     assert len(at.expander) >= 52  # Pre-seeded tickets + 50 KB policies + Deliberate Gaps
 
 
-def test_streamlit_hybrid_search_sandbox_interaction():
+def test_streamlit_hybrid_search_sandbox_interaction(monkeypatch):
     """Verify Tab 3 Live Hybrid Search Sandbox executes and renders confidence score."""
+    monkeypatch.setenv("APP_ACCESS_CODE", "")
+    monkeypatch.setenv("ALLOWED_EMAILS", "")
     at = AppTest.from_file(str(APP_PATH), default_timeout=30)
     at.run()
     assert not at.exception

@@ -27,8 +27,12 @@
    - Queries tickets associated with the employee's email.
    - Handles single or multiple tickets with interactive selection, displaying current status (`Open`, `In Progress`, `Resolved`, `Closed`) and technician comments.
 
-5. **Production-Ready Observability**:
-   - Integrated with **LangSmith** for trace visualization, token consumption tracking, and latency monitoring.
+5. **Enterprise Security, FinOps & Multi-Platform Observability**:
+   - **Pre-Validation Input Security Guardrail** (`src/security.py`, `< 1 ms`, 0 LLM calls) + strict IT/HR domain-scope off-topic deflection.
+   - **Portable Secret-Backed Access Control & Session FinOps Caps** (`src/access_control.py`: `APP_ACCESS_CODE`, `ALLOWED_EMAILS`, `MAX_SESSION_COST_USD`, `MAX_SESSION_QUERIES`).
+   - **FinOps Transparency & LLM Resilience**: Live per-query & cumulative session token/USD cost tracking + automatic secondary LLM failover (`LiteLLM`).
+   - **Dynamic Trending FAQs (30d) & Closed-Loop 👍/👎 Feedback**: PII-safe policy-grouped trending prompts + admin triage & regression eval export.
+   - **Unified Observability**: Native OpenTelemetry → **GCP Cloud Trace**, structured JSON Cloud Logging, and **LangSmith** (`@traceable`).
 
 ---
 
@@ -78,11 +82,11 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | **Step 1** | Knowledge Base & Escalation Gaps | ✅ Complete | 50 policies across 4 domains + 6 deliberate escalation gaps |
 | **Step 2** | Hybrid RAG Pipeline & Retrieval Eval | ✅ Complete | **99.0%** Hit@1 · **100.0%** Hit@3 · **0.995** MRR · **100.0%** Gap Recall (118 queries) |
-| **Step 3** | Dual-Backend Ticketing Adapter | ✅ Complete | GitHub Issues REST API + SQLite failover · **7/7** tests passing |
-| **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | Provider-agnostic LiteLLM · 5 tools + HITL & security guardrails + LLM retry/fallback · **12/12** tests passing |
-| **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + HITL + 👍/👎 Feedback, Ticket Dashboard (`?tab=tickets`), Admin LLM Hot-Swap & Live KB Re-Index · **2/2** AppTest UI tests |
-| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **48/48** pytest passing |
-| **Step 7** | Cloud Deployment & Security | ✅ Live on Streamlit Cloud | Live at [smartdesk-ai-novatech.streamlit.app](https://smartdesk-ai-novatech.streamlit.app/) (GitHub Issues ticketing) + GCP Vertex AI Agent Engine & Cloud Run scripts ready |
+| **Step 3** | Dual-Backend Ticketing Adapter | ✅ Complete | GitHub Issues REST API (502 retry + live cloud persistence) + host-aware SQLite failover · **9/9** tests passing |
+| **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | Provider-agnostic LiteLLM · 5 tools + HITL/security/off-topic guardrails + secondary LLM failover + FinOps cost · **15/15** tests passing |
+| **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + HITL + 👍/👎 Feedback + 30d Trending FAQs, Ticket Dashboard (`?tab=tickets`), Admin LLM Hot-Swap & Live KB Re-Index, Portable Access Gate · **8/8** UI & access tests |
+| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **56/56** pytest passing |
+| **Step 7** | Cloud Deployment & Security | ✅ Live on Streamlit Cloud | Live at [smartdesk-ai-novatech.streamlit.app](https://smartdesk-ai-novatech.streamlit.app/) (GitHub Issues + LangSmith + Access Gate) + GCP Vertex AI Agent Engine & Cloud Run scripts ready |
 
 ---
 
@@ -95,11 +99,11 @@ smartdesk-ai/
 ├── docker-compose.yml                  # Local Docker Compose orchestration
 ├── .env.example                        # Environment template (LLM Providers, GitHub, GCP, LangSmith)
 ├── README.md                           # Project overview, benchmarks, quickstart & GCP runbook
-├── OVERVIEW.md                         # Executive & Technical Demo Guide (11 Mermaid diagrams + 8 live demos)
+├── OVERVIEW.md                         # Executive & Technical Demo Guide (11 Mermaid diagrams + 9 live demos)
 ├── Guiding principals/
 │   └── GUIDING_PRINCIPLES.md           # 7 Core Engineering Principles (Abstraction, OTel, Cost, Resilience, Security, Testing)
 ├── REQUIREMENTS.md                     # Product Requirements Document (PRD)
-├── journey.md                          # Chronological progress & Architecture Decisions (AD-01..AD-17)
+├── journey.md                          # Chronological progress & Architecture Decisions (AD-01..AD-21)
 ├── requirements.txt                    # Project dependencies
 ├── pytest.ini                          # Pytest path & discovery configuration
 ├── .streamlit/
@@ -119,6 +123,7 @@ smartdesk-ai/
 │       └── markdown/                   # 50 generated Markdown policy docs
 ├── src/
 │   ├── __init__.py
+│   ├── access_control.py               # Portable secret-backed Access Gate (APP_ACCESS_CODE, ALLOWED_EMAILS) & Session FinOps Caps
 │   ├── observability.py                # Unified GCP Cloud Trace (OTel), JSON Cloud Logging & LangSmith
 │   ├── security.py                     # Pre-validation Input Security Guardrail (prompt injection, jailbreak, SQL/XSS)
 │   ├── feedback.py                     # Closed-loop 👍/👎 FeedbackStore (SQLite, triage, CSV & regression eval JSON)
@@ -130,21 +135,23 @@ smartdesk-ai/
 │   ├── ticketing/
 │   │   ├── __init__.py
 │   │   ├── models.py                   # Pydantic ticket schemas & enums
-│   │   ├── sqlite_backend.py           # Local SQLite DB + 3 seeded tickets (IT-2847, HR-1088, HR-1092)
-│   │   ├── github_backend.py           # GitHub Issues REST API v3 adapter with embedded JSON metadata
+│   │   ├── sqlite_backend.py           # Local SQLite DB + host-aware ticket URLs + 3 seeded tickets (IT-2847, HR-1088, HR-1092)
+│   │   ├── github_backend.py           # GitHub Issues REST API v3 adapter (502 retries + embedded JSON metadata)
 │   │   └── service.py                  # Resilient dual-backend TicketingService facade
 │   └── agent/
 │       ├── __init__.py
-│       ├── config.py                   # Dynamic LLM Provider & Model registry (OpenAI, Gemini, Claude, Vertex, Ollama)
-│       ├── prompts.py                  # Enterprise persona, zero-hallucination & HITL instructions, SLAs
+│       ├── config.py                   # Dynamic LLM Provider & Model registry + FinOps pricing table
+│       ├── prompts.py                  # Enterprise persona, zero-hallucination, HITL & off-topic refusal boundary
 │       ├── tools.py                    # 5 Google ADK tools with ToolContext state & HITL guardrail
-│       └── agent.py                    # SmartDeskAgent (ADK + LiteLLM hot-swap + security + retry/fallback)
+│       └── agent.py                    # SmartDeskAgent (ADK + LiteLLM hot-swap + secondary failover + FinOps + security)
 └── tests/
     ├── eval_retrieval.py               # 118-query quantitative Hybrid RAG retrieval benchmark
     ├── eval_generation.py              # 16-query LLM-as-a-Judge Faithfulness & Relevancy benchmark
-    ├── test_ticketing.py               # 7 ticketing unit & GitHub failover tests
-    ├── test_agent.py                   # 9 tool/HITL/retry/hot-swap unit tests + 3 live multi-turn flows
+    ├── test_access_control.py          # 6 portable access gate, whitelist, session budget & headless lock/unlock tests
+    ├── test_ticketing.py               # 9 ticketing CRUD, GitHub failover, 502 retry & host-aware URL tests
+    ├── test_agent.py                   # 15 tool/HITL/secondary-failover/cost-math/off-topic/live multi-turn tests
     ├── test_e2e_integration.py         # 6 offline failover, observability, live re-index, feedback & cross-flow tests
+    ├── test_faq_analytics.py           # 2 dynamic 30-day Trending FAQs dedup & rolling window tests
     ├── test_security.py                # 16 prompt injection, jailbreak, SQL/XSS & zero-LLM-call security tests
     └── test_ui.py                      # 2 headless Streamlit AppTest UI verification tests
 ```
@@ -186,8 +193,14 @@ LANGSMITH_PROJECT=smartdesk-ai
 GITHUB_TOKEN=your_github_personal_access_token
 GITHUB_REPO_OWNER=your_github_username
 GITHUB_REPO_NAME=your_repo_name
+
+# Portable Access Control & Session FinOps Caps (Optional — leave blank for open local dev)
+APP_ACCESS_CODE=your_access_passcode
+ALLOWED_EMAILS=alice@novatech.com,bob@novatech.com
+MAX_SESSION_COST_USD=0.50
+MAX_SESSION_QUERIES=20
 ```
-*(Note: Ticketing operates out of the box with zero configuration via local SQLite pre-seeded with `IT-2847` and `HR-1092`).*
+*(Note: Ticketing operates out of the box with zero configuration via local SQLite pre-seeded with `IT-2847`, `HR-1088`, and `HR-1092`).*
 
 ### 4. Build Indexes & Launch the Web App
 ```bash
@@ -200,7 +213,7 @@ GITHUB_REPO_NAME=your_repo_name
 
 ### 5. Run Automated Tests & Benchmarks
 ```bash
-# Run full 22-test automated suite (Ticketing + Google ADK Agent + E2E Failover + Streamlit UI)
+# Run full 56-test automated suite (Access Control + Ticketing + Google ADK Agent + E2E + Security + FAQ + UI)
 .venv/bin/pytest -v
 
 # Run 118-query Hybrid RAG quantitative retrieval benchmark
@@ -257,14 +270,14 @@ Local container testing is also available via `docker compose up --build`.
 ---
 
 ## Architecture & Design Decisions Summary
-Full chronological logs and architectural rationale (**AD-01** through **AD-17**) are documented in [`journey.md`](journey.md) and presented visually in [`OVERVIEW.md`](OVERVIEW.md). Highlights:
+Full chronological logs and architectural rationale (**AD-01** through **AD-21**) are documented in [`journey.md`](journey.md) and presented visually in [`OVERVIEW.md`](OVERVIEW.md). Highlights:
 - **Dual-Chunking & Parent Document Retrieval (AD-07):** Indexes both `policy_body` and synthetic `faq_keywords` chunks to overcome query-document asymmetry while always passing 100% of the complete parent policy to the LLM.
-- **Resilient Dual-Backend Ticketing (AD-08 & AD-13):** Embeds lossless JSON metadata (`<!-- smartdesk_meta: {...} -->`) in GitHub Issues (shared persistent store across Vertex AI + Cloud Run via Secret Manager) with automatic SQLite failover.
+- **Resilient Dual-Backend Ticketing (AD-08 & AD-13):** Embeds lossless JSON metadata (`<!-- smartdesk_meta: {...} -->`) in GitHub Issues (shared persistent store across cloud tiers with 502 retry recovery) with host-aware SQLite failover.
 - **Two-Stage Programmatic HITL Guardrail (AD-09):** Combines `draft_support_ticket` + `create_support_ticket(user_confirmed=True)` backed by Google ADK `ToolContext.state`, powering both conversational confirmation and interactive Streamlit Approve/Cancel cards.
-- **Enterprise Split Cloud Architecture & Native GCP Observability (AD-11):** Separates Vertex AI Agent Engine (managed ADK runtime) from Cloud Run (Streamlit UI) with OpenTelemetry → GCP Cloud Trace, structured JSON Cloud Logging, and optional LangSmith tracing.
+- **Enterprise Split Cloud Architecture & Native GCP Observability (AD-11):** Separates Vertex AI Agent Engine (managed ADK runtime) from Cloud Run (Streamlit UI) with OpenTelemetry → GCP Cloud Trace, structured JSON Cloud Logging, and live LangSmith tracing.
 - **Eval-Driven Confidence Gate Calibration (AD-12):** Step 6 LLM-as-a-Judge auditing identified and resolved paraphrased-query false escalations using parent-doc overlap + ChromaDB cosine similarity, achieving `1.000` Faithfulness and `1.000` Answer Relevancy.
 - **Zero-Downtime Admin Operations (AD-14, AD-15, AD-16):** Live incremental policy re-chunking/re-indexing (`upsert_document()` + `reload_indexes()`), Admin LLM Provider/Model hot-swap (`🌐 App-Wide` vs `👤 Session`) via LiteLLM, and closed-loop 👍/👎 human feedback with CSV/JSON regression eval export.
-- **Pre-Validation Input Security Guardrail (AD-17):** Synchronous `< 1 ms` pre-validator (`src/security.py`) blocking prompt injections, jailbreaks, HITL bypass, secret exfiltration, and SQL/XSS payloads with zero LLM calls and structured security audit logs.
+- **Security, FinOps, Dynamic FAQs & Cloud Access Control (AD-17..AD-21):** `< 1 ms` pre-validation input security guardrail (`src/security.py`), live per-query token/USD cost tracking + automatic secondary LLM failover, PII-safe 30-day Trending FAQs (`src/faq_analytics.py`), Streamlit Community Cloud readiness (`st.secrets` sync + cold-boot auto-indexing), and portable secret-backed access control + session FinOps caps (`src/access_control.py`).
 
 ---
 

@@ -27,7 +27,7 @@ SmartDesk AI sits between employees and IT/HR teams to deflect repetitive questi
 | **Gap Escalation Recall** | 18 deliberate gap queries | **100.0%** (18/18) |
 | **Faithfulness & Answer Relevancy** | 16-query GPT-4o LLM-as-a-Judge | **1.000** / **1.000** |
 | **Citation Accuracy & Zero Hallucination** | 16-query GPT-4o LLM-as-a-Judge | **100.0%** |
-| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, security, FAQ, UI) | **100.0%** · **48/48 passing** |
+| **HITL Restraint & Automated Tests** | Pytest (access, ticketing, agent, E2E, security, FAQ, UI) | **100.0%** · **56/56 passing** |
 
 ---
 
@@ -394,7 +394,7 @@ flowchart TD
     subgraph EvalCI ["Automated Quality Gates"]
         RetEval["eval_retrieval.py (118q)"] --> RetJSON["retrieval_eval_report.json"]
         GenEval["eval_generation.py (16q Judge)"] --> GenJSON["generation_eval_report.json"]
-        Pytest["pytest -v (48 Tests)"]
+        Pytest["pytest -v (56 Tests)"]
     end
 
     RetJSON & GenJSON --> Tab3["Streamlit Tab 3: Live Scorecards"]
@@ -404,8 +404,8 @@ flowchart TD
 | :--- | :--- | :--- |
 | **Distributed Tracing** | **GCP Cloud Trace** (native ADK OTel) | Turn waterfall, GPT-4o latency, token usage, and every tool span. |
 | **Structured Logs & Alerts** | **GCP Cloud Logging** + **Monitoring** | JSON per turn (`session_id`, `tools`, `confidence`, `escalation`, `latency_ms`) + P95 alerts. |
-| **Prompt Replay (Optional)** | **LangSmith** (`@traceable`) | Multi-turn chain replay when `LANGSMITH_TRACING=true`. |
-| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 118-query retrieval stats, 16-query LLM Judge stats, 48 automated tests. |
+| **Prompt Replay (Live)** | **LangSmith** (`@traceable`) | Live multi-turn chain replay in project `smartdesk-ai` when `LANGSMITH_TRACING=true`. |
+| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 118-query retrieval stats, 16-query LLM Judge stats, 56 automated tests. |
 | **Self-Improvement Feedback Loop** | Tab 1 **👍 / 👎** + `src/feedback.py` (`feedback.db`) + Tab 3 Triage | Captures user rating, issue category, note, query, AI answer, model, RAG confidence & sources; exports **CSV reports** and **JSON regression eval candidates** + emits Cloud Logging telemetry. |
 | **Dynamic Trending FAQs (30d)** | `src/faq_analytics.py` (`analytics.db`) + Sidebar + Tab 3 Analytics | Groups differently phrased questions by #1 matched `doc_id` (1×/session, rolling 30d, excludes blocks/escalations) and displays PII-safe canonical questions with frequency badges (`3×`) + CSV export. |
 
@@ -545,4 +545,4 @@ $$\text{Confidence} = 0.35 \cdot \text{RRF}_{\text{norm}} + 0.30 \cdot \text{Den
 
 ---
 
-*See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-20`) and [`README.md`](README.md) for quickstart & sample flows.*
+*See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-21`) and [`README.md`](README.md) for quickstart & sample flows.*
