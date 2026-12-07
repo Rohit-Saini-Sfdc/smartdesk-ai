@@ -18,7 +18,7 @@ This document tracks our chronological progress, architectural decisions, techni
 ### Milestone 0: Requirements Analysis & Architecture Scoping
 - **Date**: 2026-11-22
 - **Activities**:
-  - Authored the comprehensive Product Requirements Document ([`Documents/REQUIREMENTS.md`](REQUIREMENTS.md)) defining business goals, system architecture, RAG retrieval specifications, ticketing integration, and non-functional requirements.
+  - Authored the comprehensive Product Requirements Document ([`documents/requirements.md`](requirements.md)) defining business goals, system architecture, RAG retrieval specifications, ticketing integration, and non-functional requirements.
   - Identified core architecture standards and production benchmarks:
     - *Technical Implementation*: Agent orchestration, RAG grounding, real-time API integrations.
     - *User Experience & UI*: Interactive chat, context preservation, live ticket management.
@@ -379,7 +379,7 @@ This document tracks our chronological progress, architectural decisions, techni
 ### Milestone 9: Enterprise Hardening, 7 Guiding Principles Parity & Streamlit Cloud Deployment Readiness
 - **Date**: 2026-12-06
 - **Capabilities Delivered**:
-  - **Guiding Principles Charter ([`Documents/GUIDING_PRINCIPLES.md`](GUIDING_PRINCIPLES.md))**: Formalized 7 core principles (Abstraction, Observability, OpenTelemetry, Transparency & Cost, LLM Resilience, Security/Injection, Test Every Function) and achieved 100% live code parity across all 7.
+  - **Guiding Principles Charter ([`documents/guiding_principles.md`](guiding_principles.md))**: Formalized 7 core principles (Abstraction, Observability, OpenTelemetry, Transparency & Cost, LLM Resilience, Security/Injection, Test Every Function) and achieved 100% live code parity across all 7.
   - **Admin Runtime LLM Configurator & Secondary Auto-Failover (`src/agent/config.py`, `src/agent/agent.py`, `app.py`)**: Provider-agnostic LiteLLM hot-swap (`OpenAI`, `Google Gemini`, `Anthropic Claude`, `Vertex AI`, `Ollama`, custom) with **`🌐 All Users (Application-Wide)`** vs. **`👤 My Session Only`** scope and automatic failover to a secondary configured LLM (`fallback_runner`) preserving conversation history.
   - **Live FinOps Cost & Token Transparency**: Extracts real `usage_metadata` tokens per turn, computes exact LLM + embedding USD costs (`calculate_turn_cost_usd`), displays per-turn & cumulative session cost in Tab 1 & Sidebar, and logs FinOps fields in structured JSON telemetry.
   - **Pre-Validation Input Security Guardrail & Domain-Scope Boundary (`src/security.py`, `src/agent/prompts.py`)**: `< 1 ms` zero-LLM-cost pre-validator blocking prompt injections, HITL bypass, jailbreaks, secret exfiltration, and SQL/XSS payloads (16/16 security tests), plus strict IT/HR domain-scope refusal blocking off-topic trivia (`"who is shaktimaan"`).
@@ -426,5 +426,5 @@ This document tracks our chronological progress, architectural decisions, techni
 - [x] **Step 4: Build Google ADK Multi-Tool Agent** (Complete — 5 ADK tools, programmatic HITL gate, LLM exponential backoff retry/fallback, provider-agnostic LiteLLM hot-swap, 12/12 unit & live tests passed)
 - [x] **Step 5: Develop Streamlit Multi-Tab Application** (Complete — 3 tabs, interactive HITL confirmation cards, `?tab=tickets` deep-linking, 👍/👎 feedback, Admin LLM config with 🌐 App-Wide / 👤 Session scope, Admin live incremental policy re-indexing, 2/2 AppTest UI tests passed)
 - [x] **Step 6: End-to-End Evaluation, Feedback & Security Suite** (Complete — 1.000 Faithfulness, 1.000 Relevancy, 100% Citation Accuracy, 100% Zero-Hallucination, 100% HITL Restraint, YAML-backed `src/security.py` + `src/access_control.py` + `src/feedback.py` + `src/faq_analytics.py`, **58/58 pytest suite**)
-- [x] **Step 7: Live Cloud Deployment & Enterprise GCP Packaging** (Live on Streamlit Community Cloud at https://smartdesk-ai-novatech.streamlit.app/ with persistent GitHub Issues ticketing, live LangSmith tracing, and portable secret-backed access control; Vertex AI Agent Engine + Cloud Run scripts with Secret Manager wiring, Dockerfile, docker-compose, `.env.example`, and `OVERVIEW.md` with 11 Mermaid diagrams + 9 live demos ready for next week's GCP deployment)
+- [x] **Step 7: Live Cloud Deployment & Enterprise GCP Packaging** (Live on Streamlit Community Cloud at https://smartdesk-ai-novatech.streamlit.app/ with persistent GitHub Issues ticketing, live LangSmith tracing, and portable secret-backed access control; Vertex AI Agent Engine + Cloud Run scripts with Secret Manager wiring, Dockerfile, docker-compose, `.env.example`, and `documents/overview.md` with 11 Mermaid diagrams + 9 live demos ready for next week's GCP deployment)
 - [ ] **Scheduled Next Week — Live GCP Deployment**: Execute `deploy/deploy_vertex_agent.py` and `deploy/deploy_cloud_run.sh` in target GCP project after local user acceptance testing and feedback.

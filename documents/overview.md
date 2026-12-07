@@ -545,4 +545,4 @@ $$\text{Confidence} = 0.35 \cdot \text{RRF}_{\text{norm}} + 0.30 \cdot \text{Den
 
 ---
 
-*See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-21`) and [`README.md`](../README.md) for quickstart & sample flows.*
+*See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-21`) and [`readme.md`](../readme.md) for quickstart & sample flows.*
