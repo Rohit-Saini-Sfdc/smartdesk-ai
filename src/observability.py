@@ -106,20 +106,31 @@ def log_turn_telemetry(
     escalation_needed: bool,
     latency_ms: float,
     ticket_created_id: Optional[str] = None,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+    total_tokens: int = 0,
+    estimated_cost_usd: float = 0.0,
+    used_fallback_llm: bool = False,
 ) -> Dict[str, Any]:
     """
     Emit a structured JSON telemetry record compatible with Google Cloud Logging
-    (automatically parsed as jsonPayload in Cloud Run / Vertex AI Agent Engine).
+    (automatically parsed as jsonPayload in Cloud Run / Vertex AI Agent Engine)
+    including FinOps token & USD cost transparency and LLM failover indicators.
     """
     payload = {
         "event": "smartdesk_agent_turn",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "session_id": session_id,
         "model": model_name,
+        "used_fallback_llm": used_fallback_llm,
         "tools_called": tools_called,
         "rag_confidence": confidence,
         "escalation_needed": escalation_needed,
         "ticket_created_id": ticket_created_id,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": total_tokens,
+        "estimated_cost_usd": estimated_cost_usd,
         "latency_ms": latency_ms,
         "langsmith_traced": is_langsmith_enabled(),
         "gcp_cloud_trace": is_gcp_trace_enabled(),

@@ -22,6 +22,8 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 from src.agent.config import (
+    calculate_turn_cost_usd,
+    get_default_fallback_model,
     get_default_provider_and_model,
     resolve_model_string,
 )
@@ -75,6 +77,13 @@ class SmartDeskResponse:
     employee_email: Optional[str] = None
     latency_ms: float = 0.0
     langsmith_traced: bool = False
+    model_used: str = ""
+    used_fallback_llm: bool = False
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    estimated_cost_usd: float = 0.0
+    cost_breakdown: Dict[str, Any] = field(default_factory=dict)
 
 
 def create_adk_agent(
@@ -125,6 +134,9 @@ class SmartDeskAgent:
         model_name: Optional[str] = None,
         api_key: Optional[str] = None,
         api_base: Optional[str] = None,
+        fallback_model_name: Optional[str] = "__default__",
+        fallback_api_key: Optional[str] = None,
+        fallback_api_base: Optional[str] = None,
         app_name: str = "smartdesk_ai",
         max_retries: int = 3,
         retry_base_delay: float = 0.75,
@@ -137,6 +149,13 @@ class SmartDeskAgent:
             self.model_name = resolve_model_string(default_provider, default_model)
         self._api_key = api_key
         self._api_base = api_base
+        self.fallback_model_name = (
+            get_default_fallback_model()
+            if fallback_model_name == "__default__"
+            else (fallback_model_name.strip() if fallback_model_name else None)
+        )
+        self._fallback_api_key = fallback_api_key
+        self._fallback_api_base = fallback_api_base
         self.max_retries = max(1, max_retries)
         self.retry_base_delay = max(0.0, retry_base_delay)
         self.security_guardrail = InputSecurityGuardrail()
@@ -159,16 +178,44 @@ class SmartDeskAgent:
             agent=self.adk_agent,
             session_service=self.session_service,
         )
+        self.fallback_adk_agent: Optional[Agent] = None
+        self.fallback_runner: Optional[Runner] = None
+        self._rebuild_fallback_runner()
+
+    def _rebuild_fallback_runner(self) -> None:
+        """Initialize or clear the secondary fallback LLM runner sharing session_service."""
+        if (
+            self.fallback_model_name
+            and self.fallback_model_name.lower() not in ("none", "disabled")
+            and self.fallback_model_name != self.model_name
+        ):
+            self.fallback_adk_agent = create_adk_agent(
+                tools_container=self.tools_container,
+                model_name=self.fallback_model_name,
+                api_key=self._fallback_api_key,
+                api_base=self._fallback_api_base,
+            )
+            self.fallback_runner = Runner(
+                app_name=self.app_name,
+                agent=self.fallback_adk_agent,
+                session_service=self.session_service,
+            )
+        else:
+            self.fallback_adk_agent = None
+            self.fallback_runner = None
 
     def switch_model(
         self,
         model_name: str,
         api_key: Optional[str] = None,
         api_base: Optional[str] = None,
+        fallback_model_name: Optional[str] = "__keep__",
+        fallback_api_key: Optional[str] = "__keep__",
+        fallback_api_base: Optional[str] = "__keep__",
     ) -> str:
         """
-        Hot-swap the underlying LiteLLM provider/model at runtime without resetting
-        active ADK sessions, conversation history, or pending HITL drafts.
+        Hot-swap the underlying Primary (and optional Secondary Fallback) LiteLLM
+        provider/model at runtime without resetting active ADK sessions or history.
         """
         clean_model = model_name.strip()
         if not clean_model:
@@ -177,6 +224,14 @@ class SmartDeskAgent:
         self.model_name = clean_model
         self._api_key = api_key.strip() if api_key and api_key.strip() else None
         self._api_base = api_base.strip() if api_base and api_base.strip() else None
+        if fallback_model_name != "__keep__":
+            fb = (fallback_model_name or "").strip()
+            self.fallback_model_name = None if (not fb or fb.lower().startswith("none")) else fb
+        if fallback_api_key != "__keep__":
+            self._fallback_api_key = fallback_api_key.strip() if fallback_api_key and fallback_api_key.strip() else None
+        if fallback_api_base != "__keep__":
+            self._fallback_api_base = fallback_api_base.strip() if fallback_api_base and fallback_api_base.strip() else None
+
         self.adk_agent = create_adk_agent(
             tools_container=self.tools_container,
             model_name=self.model_name,
@@ -188,7 +243,12 @@ class SmartDeskAgent:
             agent=self.adk_agent,
             session_service=self.session_service,
         )
-        logger.info("SmartDeskAgent switched runtime LLM to '%s'", self.model_name)
+        self._rebuild_fallback_runner()
+        logger.info(
+            "SmartDeskAgent switched runtime LLM to primary='%s', fallback='%s'",
+            self.model_name,
+            self.fallback_model_name,
+        )
         return self.model_name
 
     def _default_initial_state(self, employee_email: str = "") -> Dict[str, Any]:
@@ -375,60 +435,79 @@ class SmartDeskAgent:
             parts=[types.Part.from_text(text=message)],
         )
 
-        tool_calls_log: List[Dict[str, Any]] = []
-        final_text_parts: List[str] = []
-        rag_used_this_turn = False
-        created_ticket_this_turn: Optional[Dict[str, Any]] = None
+        def _collect_from_runner(active_runner: Runner) -> Dict[str, Any]:
+            t_calls: List[Dict[str, Any]] = []
+            t_parts: List[str] = []
+            rag_flag = False
+            created_tkt: Optional[Dict[str, Any]] = None
+            in_toks = 0
+            out_toks = 0
+
+            events = active_runner.run(
+                user_id=user_id,
+                session_id=session_id,
+                new_message=user_content,
+            )
+            for event in events:
+                usage = getattr(event, "usage_metadata", None)
+                if usage is not None:
+                    p_tok = getattr(usage, "prompt_token_count", None)
+                    c_tok = getattr(usage, "candidates_token_count", None)
+                    if isinstance(p_tok, int):
+                        in_toks += p_tok
+                    if isinstance(c_tok, int):
+                        out_toks += c_tok
+
+                for fc in event.get_function_calls():
+                    t_calls.append(
+                        {
+                            "name": fc.name,
+                            "args": dict(fc.args) if fc.args else {},
+                            "response": None,
+                        }
+                    )
+                    if fc.name == "search_knowledge_base":
+                        rag_flag = True
+
+                for fr in event.get_function_responses():
+                    resp_dict = dict(fr.response) if fr.response else {}
+                    for entry in reversed(t_calls):
+                        if entry["name"] == fr.name and entry["response"] is None:
+                            entry["response"] = resp_dict
+                            break
+                    if fr.name == "create_support_ticket" and resp_dict.get("status") == "created":
+                        created_tkt = resp_dict
+
+                if event.is_final_response() and event.content and event.content.parts:
+                    for part in event.content.parts:
+                        if getattr(part, "text", None):
+                            t_parts.append(part.text)
+
+            return {
+                "tool_calls": t_calls,
+                "final_text_parts": t_parts,
+                "rag_used": rag_flag,
+                "created_ticket": created_tkt,
+                "input_tokens": in_toks,
+                "output_tokens": out_toks,
+            }
+
+        turn_data: Optional[Dict[str, Any]] = None
         last_error: Optional[Exception] = None
+        active_model_used = self.model_name
+        used_fallback_llm = False
 
+        # 1. Primary LLM with exponential-backoff retry
         for attempt in range(self.max_retries):
-            tool_calls_log = []
-            final_text_parts = []
-            rag_used_this_turn = False
-            created_ticket_this_turn = None
             try:
-                events = self.runner.run(
-                    user_id=user_id,
-                    session_id=session_id,
-                    new_message=user_content,
-                )
-
-                for event in events:
-                    # Capture tool invocations
-                    for fc in event.get_function_calls():
-                        tool_calls_log.append(
-                            {
-                                "name": fc.name,
-                                "args": dict(fc.args) if fc.args else {},
-                                "response": None,
-                            }
-                        )
-                        if fc.name == "search_knowledge_base":
-                            rag_used_this_turn = True
-
-                    # Capture tool outputs
-                    for fr in event.get_function_responses():
-                        resp_dict = dict(fr.response) if fr.response else {}
-                        # Attach response to the matching pending tool call entry
-                        for entry in reversed(tool_calls_log):
-                            if entry["name"] == fr.name and entry["response"] is None:
-                                entry["response"] = resp_dict
-                                break
-                        if fr.name == "create_support_ticket" and resp_dict.get("status") == "created":
-                            created_ticket_this_turn = resp_dict
-
-                    # Capture final assistant text
-                    if event.is_final_response() and event.content and event.content.parts:
-                        for part in event.content.parts:
-                            if getattr(part, "text", None):
-                                final_text_parts.append(part.text)
-
+                turn_data = _collect_from_runner(self.runner)
                 last_error = None
                 break
             except Exception as exc:
                 last_error = exc
                 logger.warning(
-                    "SmartDeskAgent LLM turn attempt %d/%d failed: %s",
+                    "Primary LLM '%s' attempt %d/%d failed: %s",
+                    self.model_name,
                     attempt + 1,
                     self.max_retries,
                     exc,
@@ -436,7 +515,28 @@ class SmartDeskAgent:
                 if attempt + 1 < self.max_retries and self.retry_base_delay > 0:
                     time.sleep(self.retry_base_delay * (2 ** attempt))
 
-        if last_error is not None:
+        # 2. Automatic Failover to Secondary Configured LLM (Principle #5: LLM Resilience)
+        if last_error is not None and self.fallback_runner is not None and self.fallback_model_name:
+            logger.warning(
+                "Primary LLM '%s' unavailable. Automatically failing over to secondary LLM '%s'.",
+                self.model_name,
+                self.fallback_model_name,
+            )
+            try:
+                turn_data = _collect_from_runner(self.fallback_runner)
+                active_model_used = self.fallback_model_name
+                used_fallback_llm = True
+                last_error = None
+            except Exception as fb_exc:
+                logger.error(
+                    "Secondary fallback LLM '%s' also failed: %s",
+                    self.fallback_model_name,
+                    fb_exc,
+                )
+                last_error = fb_exc
+
+        # 3. Graceful Degradation if all configured LLMs are unreachable
+        if last_error is not None or turn_data is None:
             latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
             state = self.get_session_state(session_id=session_id, user_id=user_id)
             log_turn_telemetry(
@@ -446,6 +546,7 @@ class SmartDeskAgent:
                 confidence=None,
                 escalation_needed=True,
                 latency_ms=latency_ms,
+                used_fallback_llm=bool(self.fallback_runner is not None),
             )
             return SmartDeskResponse(
                 text=(
@@ -455,13 +556,22 @@ class SmartDeskAgent:
                     "or check existing tickets in the **Ticket Management Dashboard** tab."
                 ),
                 session_id=session_id,
-                tool_calls=tool_calls_log,
+                tool_calls=[],
                 escalation_needed=True,
                 pending_ticket_draft=state.get("pending_ticket_draft"),
                 employee_email=state.get("employee_email") or None,
                 latency_ms=latency_ms,
                 langsmith_traced=is_langsmith_enabled(),
+                model_used=self.model_name,
+                used_fallback_llm=bool(self.fallback_runner is not None),
             )
+
+        tool_calls_log = turn_data["tool_calls"]
+        final_text_parts = turn_data["final_text_parts"]
+        rag_used_this_turn = turn_data["rag_used"]
+        created_ticket_this_turn = turn_data["created_ticket"]
+        input_tokens = turn_data["input_tokens"]
+        output_tokens = turn_data["output_tokens"]
 
         latency_ms = round((time.perf_counter() - start_time) * 1000, 2)
         state = self.get_session_state(session_id=session_id, user_id=user_id)
@@ -485,14 +595,32 @@ class SmartDeskAgent:
                 "Please let me know how I can help you further."
             )
 
+        # Fallback token estimate if a provider omits usage_metadata
+        if input_tokens == 0 and output_tokens == 0 and final_text:
+            input_tokens = max(1, (len(message) + len(retrieved_context)) // 4)
+            output_tokens = max(1, len(final_text) // 4)
+
+        embedding_tokens = max(1, len(message) // 4) if (rag_used_this_turn and self.retriever.has_real_embeddings) else 0
+        cost_info = calculate_turn_cost_usd(
+            model_name=active_model_used,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            embedding_tokens=embedding_tokens,
+        )
+
         log_turn_telemetry(
             session_id=session_id,
-            model_name=self.model_name,
+            model_name=active_model_used,
             tools_called=[tc["name"] for tc in tool_calls_log],
             confidence=confidence,
             escalation_needed=escalation_needed,
             latency_ms=latency_ms,
             ticket_created_id=(created_ticket_this_turn or {}).get("ticket_id"),
+            input_tokens=cost_info["input_tokens"],
+            output_tokens=cost_info["output_tokens"],
+            total_tokens=cost_info["total_tokens"],
+            estimated_cost_usd=cost_info["total_cost_usd"],
+            used_fallback_llm=used_fallback_llm,
         )
 
         return SmartDeskResponse(
@@ -508,6 +636,13 @@ class SmartDeskAgent:
             employee_email=state.get("employee_email") or None,
             latency_ms=latency_ms,
             langsmith_traced=is_langsmith_enabled(),
+            model_used=active_model_used,
+            used_fallback_llm=used_fallback_llm,
+            input_tokens=cost_info["input_tokens"],
+            output_tokens=cost_info["output_tokens"],
+            total_tokens=cost_info["total_tokens"],
+            estimated_cost_usd=cost_info["total_cost_usd"],
+            cost_breakdown=cost_info,
         )
 
     def chat(

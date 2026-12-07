@@ -240,6 +240,7 @@ def test_agent_llm_graceful_fallback_on_persistent_failure(shared_retriever, iso
     agent = SmartDeskAgent(
         retriever=shared_retriever,
         ticketing=isolated_ticketing,
+        fallback_model_name=None,
         max_retries=2,
         retry_base_delay=0.0,
     )
@@ -252,6 +253,61 @@ def test_agent_llm_graceful_fallback_on_persistent_failure(shared_retriever, iso
     assert resp.escalation_needed is True
     assert "temporary connectivity issue" in resp.text.lower()
     assert "4357" in resp.text
+
+
+def test_agent_automatic_failover_to_secondary_llm_and_cost_tracking(shared_retriever, isolated_ticketing):
+    """Verify Primary LLM failure auto-fails over to Secondary LLM and computes exact token/USD cost."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    agent = SmartDeskAgent(
+        retriever=shared_retriever,
+        ticketing=isolated_ticketing,
+        model_name="openai/gpt-4o",
+        fallback_model_name="gemini/gemini-2.5-flash",
+        max_retries=2,
+        retry_base_delay=0.0,
+    )
+    sid = agent.create_session(employee_email="jane.doe@novatech.com")
+
+    fb_event = MagicMock()
+    fb_event.usage_metadata = SimpleNamespace(prompt_token_count=1000, candidates_token_count=200)
+    fb_event.get_function_calls.return_value = []
+    fb_event.get_function_responses.return_value = []
+    fb_event.is_final_response.return_value = True
+    fb_part = MagicMock()
+    fb_part.text = "Handled seamlessly by secondary Gemini fallback model."
+    fb_event.content = MagicMock(parts=[fb_part])
+
+    with patch.object(agent.runner, "run", side_effect=RuntimeError("503 OpenAI Outage")), \
+         patch.object(agent.fallback_runner, "run", return_value=[fb_event]) as mock_fb:
+        resp = agent.chat(message="Hello!", session_id=sid)
+
+    assert mock_fb.call_count == 1
+    assert resp.used_fallback_llm is True
+    assert resp.model_used == "gemini/gemini-2.5-flash"
+    assert "secondary Gemini fallback" in resp.text
+    assert resp.input_tokens == 1000
+    assert resp.output_tokens == 200
+    assert resp.total_tokens == 1200
+    # Gemini 2.5 Flash: (1000/1M)*0.15 + (200/1M)*0.60 = 0.00015 + 0.00012 = 0.00027
+    assert resp.estimated_cost_usd == pytest.approx(0.00027, abs=1e-6)
+    assert agent.get_session_state(session_id=sid)["employee_email"] == "jane.doe@novatech.com"
+
+
+def test_finops_cost_calculation_across_providers():
+    """Verify transparent USD cost calculation across cloud models and free local Ollama."""
+    from src.agent import calculate_turn_cost_usd
+
+    gpt4o = calculate_turn_cost_usd("openai/gpt-4o", input_tokens=2000, output_tokens=500, embedding_tokens=100)
+    # 2000*2.50/1M + 500*10.00/1M + 100*0.02/1M = 0.005 + 0.005 + 0.000002 = 0.010002
+    assert gpt4o["total_cost_usd"] == pytest.approx(0.010002, abs=1e-6)
+
+    mini = calculate_turn_cost_usd("openai/gpt-4o-mini", input_tokens=2000, output_tokens=500)
+    assert mini["total_cost_usd"] < gpt4o["total_cost_usd"]
+
+    local = calculate_turn_cost_usd("ollama_chat/llama3.1", input_tokens=5000, output_tokens=1000)
+    assert local["total_cost_usd"] == 0.0
 
 
 def test_dynamic_model_provider_registry_and_hot_swap(shared_retriever, isolated_ticketing):

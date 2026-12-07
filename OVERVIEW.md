@@ -26,7 +26,7 @@ SmartDesk AI sits between employees and IT/HR teams to deflect repetitive questi
 | **Gap Escalation Recall** | 18 deliberate gap queries | **100.0%** (18/18) |
 | **Faithfulness & Answer Relevancy** | 16-query GPT-4o LLM-as-a-Judge | **1.000** / **1.000** |
 | **Citation Accuracy & Zero Hallucination** | 16-query GPT-4o LLM-as-a-Judge | **100.0%** |
-| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, security, UI) | **100.0%** · **43/43 passing** |
+| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, security, UI) | **100.0%** · **45/45 passing** |
 
 ---
 
@@ -69,7 +69,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **Language** | Python 3.12 + Pydantic v2 | Mature AI ecosystem; strict runtime schema validation on all tool payloads. |
 | **Orchestration** | **Google ADK** (`v2.15.1`) | Code-first typed tools, hidden `ToolContext` state, native OTel spans, direct **Vertex AI Agent Engine** deploy. |
-| **LLM** | **LiteLLM** *(Admin-Configurable: OpenAI, Gemini, Claude, Vertex AI, Ollama)* | Zero vendor lock-in; admins hot-swap provider & model live in **Tab 3** without losing session history. |
+| **LLM** | **LiteLLM** *(Primary + Secondary Auto-Failover · OpenAI, Gemini, Claude, Vertex AI, Ollama)* | Zero vendor lock-in; admins hot-swap primary & fallback models live in **Tab 3** + live per-query **Token & USD Cost** tracking. |
 | **Hybrid Search** | **ChromaDB** (`text-embedding-3-small`) + **BM25Okapi** + **RRF** | Combines semantic intent with exact acronym/code lookup (`W-2`, `401(k)`, `GlobalProtect`); **99.0% Hit@1**, \$0 vector DB hosting. |
 | **Ticketing** | **GitHub Issues API v3** + **SQLite** Facade | Real persistent REST API shared across cloud tiers + automatic offline SQLite failover; easily swappable to Jira/ServiceNow. |
 | **Web UI** | **Streamlit** (`v1.67.0`) | Fast unified Python delivery for chat, HITL cards, dashboards, and headless CI testing (`AppTest`). |

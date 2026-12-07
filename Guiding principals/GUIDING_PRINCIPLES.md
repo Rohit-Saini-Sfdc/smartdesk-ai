@@ -64,13 +64,13 @@ This document defines the six foundational engineering principles that guide the
 
 ---
 
-## Summary Alignment Matrix
+## Summary Alignment Matrix (All 6 Principles Implemented in Code)
 
-| # | Guiding Principle | Current Foundation in SmartDesk AI | Enterprise Extension Path |
+| # | Guiding Principle | Implemented Foundation in SmartDesk AI | Enterprise Cloud Extension Path |
 | :--- | :--- | :--- | :--- |
-| **1** | **Abstraction** | Modular packages, LiteLLM provider registry, `TicketingService` facade, Docker + GCP split scripts | Swap Jira/ServiceNow, Cloud SQL/Firestore, or any cloud host via config only |
-| **2** | **Observability** | `src/observability.py` (GCP Cloud Trace/Logging + LangSmith) + Tab 1/3 traces & feedback loop | Plug in Datadog, Arize, Helicone, or BigQuery sinks via same telemetry interface |
-| **3** | **OpenTelemetry** | Native Google ADK OTel spans + `CloudTraceSpanExporter` | Standard OTLP exporter to any enterprise APM / tracing backend |
-| **4** | **Transparency & Cost** | Full citations, Dense/BM25/RRF scores, HITL previews, latency tracking | Per-query token & USD cost calculator + FinOps cost dashboard per model/task |
-| **5** | **LLM Resilience** | Exponential-backoff retry + graceful fallback in `SmartDeskAgent` | Automatic hot-failover to secondary configured LiteLLM provider/model |
-| **6** | **Security (Injection)** | `src/security.py` (`< 1 ms` pre-validator, 16/16 security tests) + parameterized SQL + HITL guardrail | Pair with **Google Cloud Model Armor** (or equivalent AI firewall) at GCP ingress |
+| **1** | **Abstraction** | ✅ Modular packages, LiteLLM provider registry (`src/agent/config.py`), `TicketingService` facade, Docker + GCP split scripts | Swap Jira/ServiceNow, Cloud SQL/Firestore, or any cloud host via config only |
+| **2** | **Observability** | ✅ `src/observability.py` (GCP Cloud Trace/Logging + LangSmith) + Tab 1/3 traces & 👍/👎 feedback loop | Plug in Datadog, Arize, Helicone, or BigQuery sinks via same telemetry interface |
+| **3** | **OpenTelemetry** | ✅ Native Google ADK OTel spans + `CloudTraceSpanExporter` | Standard OTLP exporter to any enterprise APM / tracing backend |
+| **4** | **Transparency & Cost** | ✅ Full citations, Dense/BM25/RRF scores, HITL previews, **live per-query token & USD cost calculator** (`calculate_turn_cost_usd`) surfaced in Tab 1, Sidebar & JSON Cloud Logs | BigQuery FinOps cost dashboard across teams/models |
+| **5** | **LLM Resilience** | ✅ Exponential-backoff retry + **automatic hot-failover to secondary configured LiteLLM provider/model** (`fallback_runner`, configurable in Tab 3 & `.env`) + graceful degradation | Multi-region LLM gateway routing |
+| **6** | **Security (Injection)** | ✅ `src/security.py` (`< 1 ms` pre-validator, 16/16 security tests, 0 LLM calls on attacks) + parameterized SQL + HITL guardrail | Pair with **Google Cloud Model Armor** (or equivalent AI firewall) at GCP ingress |

@@ -14,9 +14,11 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from src.agent import (
+    FALLBACK_MODEL_PRESETS,
     PROVIDER_CATALOG,
     SmartDeskAgent,
     SmartDeskResponse,
+    get_default_fallback_model,
     get_default_provider_and_model,
     get_provider_credential_status,
     is_langsmith_enabled,
@@ -165,6 +167,8 @@ def get_global_llm_config() -> Dict[str, Any]:
         "model_name": resolve_model_string(def_prov, def_model),
         "api_key": "",
         "api_base": "",
+        "fallback_model_name": get_default_fallback_model() or "",
+        "fallback_api_key": "",
         "version": 0,
     }
 
@@ -217,6 +221,12 @@ def init_session_state() -> None:
         st.session_state.llm_provider = global_cfg["provider"]
         st.session_state.llm_session_api_key = ""
         st.session_state.llm_api_base = ""
+        st.session_state.llm_fallback_model = global_cfg.get("fallback_model_name", "")
+        st.session_state.llm_fallback_api_key = ""
+
+    if "session_total_tokens" not in st.session_state:
+        st.session_state.session_total_tokens = 0
+        st.session_state.session_total_cost_usd = 0.0
 
     if "agent" not in st.session_state:
         agent = SmartDeskAgent(
@@ -225,6 +235,8 @@ def init_session_state() -> None:
             model_name=global_cfg["model_name"],
             api_key=global_cfg["api_key"] or None,
             api_base=global_cfg["api_base"] or None,
+            fallback_model_name=global_cfg.get("fallback_model_name") or None,
+            fallback_api_key=global_cfg.get("fallback_api_key") or None,
         )
         agent.create_session(session_id=st.session_state.session_id)
         st.session_state.agent = agent
@@ -237,8 +249,11 @@ def init_session_state() -> None:
             model_name=global_cfg["model_name"],
             api_key=global_cfg["api_key"] or None,
             api_base=global_cfg["api_base"] or None,
+            fallback_model_name=global_cfg.get("fallback_model_name") or None,
+            fallback_api_key=global_cfg.get("fallback_api_key") or None,
         )
         st.session_state.llm_provider = global_cfg["provider"]
+        st.session_state.llm_fallback_model = global_cfg.get("fallback_model_name", "")
         st.session_state.synced_global_llm_version = global_cfg["version"]
 
     if "messages" not in st.session_state:
@@ -270,12 +285,21 @@ def init_session_state() -> None:
 
 def append_agent_response(resp: SmartDeskResponse, user_query: str = "") -> None:
     agent: SmartDeskAgent = st.session_state.agent
+    st.session_state.session_total_tokens = st.session_state.get("session_total_tokens", 0) + resp.total_tokens
+    st.session_state.session_total_cost_usd = round(
+        st.session_state.get("session_total_cost_usd", 0.0) + resp.estimated_cost_usd, 6
+    )
     st.session_state.messages.append(
         {
             "role": "assistant",
             "content": resp.text,
             "user_query": user_query,
-            "model_name": agent.model_name,
+            "model_name": resp.model_used or agent.model_name,
+            "used_fallback_llm": resp.used_fallback_llm,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "total_tokens": resp.total_tokens,
+            "estimated_cost_usd": resp.estimated_cost_usd,
             "sources": resp.sources,
             "tool_calls": resp.tool_calls,
             "confidence": resp.confidence,
@@ -420,8 +444,12 @@ with st.sidebar:
     vertex_mode = bool(os.getenv("VERTEX_AGENT_RESOURCE_NAME"))
 
     st.markdown(f"- **Runtime**: `{'Vertex AI Agent Engine' if vertex_mode else 'Local Google ADK'}`")
-    st.markdown(f"- **LLM Provider**: `{active_provider}` ({scope_badge})")
-    st.markdown(f"- **LLM Model**: `{agent.model_name}` {'🟢' if cred_status['ready'] else '🟠'}")
+    st.markdown(f"- **Primary LLM**: `{agent.model_name}` {'🟢' if cred_status['ready'] else '🟠'} ({scope_badge})")
+    st.markdown(f"- **Fallback LLM**: `{agent.fallback_model_name or 'Disabled'}`")
+    st.markdown(
+        f"- **Session Cost**: `${st.session_state.get('session_total_cost_usd', 0.0):.5f}` "
+        f"(`{st.session_state.get('session_total_tokens', 0):,}` tokens)"
+    )
     st.markdown(f"- **RAG Index**: `{len(kb_entries)} policies` (ChromaDB + BM25)")
     st.markdown(f"- **Ticketing**: `{'GitHub + SQLite' if ticketing.is_github_active else 'Local SQLite'}`")
     st.markdown(f"- **GCP Cloud Trace**: {'🟢 Active' if gcp_trace_active else '⚪ Ready (GCP Deploy)'}")
@@ -507,16 +535,28 @@ with tab_chat:
                         unsafe_allow_html=True,
                     )
 
-                # Render collapsible tool/observability trace
+                # Render collapsible tool/observability trace & FinOps cost transparency
                 tool_calls = msg.get("tool_calls") or []
                 latency_ms = msg.get("latency_ms")
                 confidence = msg.get("confidence")
+                total_toks = msg.get("total_tokens", 0)
+                est_cost = msg.get("estimated_cost_usd", 0.0)
+                model_used = msg.get("model_name")
+                used_fb = msg.get("used_fallback_llm", False)
                 if tool_calls or latency_ms is not None:
                     meta_parts = []
+                    if model_used:
+                        fb_tag = " ⚡Failover" if used_fb else ""
+                        meta_parts.append(f"Model: {model_used}{fb_tag}")
                     if tool_calls:
                         meta_parts.append("Tools: " + ", ".join(tc["name"] for tc in tool_calls))
                     if confidence is not None:
                         meta_parts.append(f"RAG Confidence: {confidence:.1%}")
+                    if total_toks:
+                        meta_parts.append(
+                            f"Tokens: {total_toks:,} ({msg.get('input_tokens', 0):,} in / {msg.get('output_tokens', 0):,} out)"
+                        )
+                        meta_parts.append(f"Est. Cost: ${est_cost:.5f}")
                     if latency_ms is not None:
                         meta_parts.append(f"Latency: {latency_ms:.0f} ms")
                     st.markdown(f'<div class="meta-caption">{" · ".join(meta_parts)}</div>', unsafe_allow_html=True)
@@ -1047,7 +1087,42 @@ with tab_kb:
             if preview_creds["ready"]
             else f"🟠 Missing `{preview_creds['env_var']}` (set in `.env` or enter key above)"
         )
-        st.markdown(f"**Target LiteLLM Route:** `{preview_route}` &nbsp;·&nbsp; {cred_badge}")
+        st.markdown(f"**Target Primary Route:** `{preview_route}` &nbsp;·&nbsp; {cred_badge}")
+
+        # Secondary Fallback LLM Configuration (Principle #5: LLM Resilience)
+        st.markdown("**🔄 Secondary Fallback LLM (Auto-Failover if Primary Fails)**")
+        fb_col1, fb_col2 = st.columns([1.8, 1.8])
+        curr_fb = agent.fallback_model_name or "None (Disabled)"
+        fb_choices = list(FALLBACK_MODEL_PRESETS)
+        if curr_fb not in fb_choices:
+            fb_choices.append(curr_fb)
+        fb_choices.append("Custom fallback model...")
+        with fb_col1:
+            chosen_fb = st.selectbox(
+                "Fallback Model",
+                fb_choices,
+                index=fb_choices.index(curr_fb) if curr_fb in fb_choices else 0,
+                key="admin_llm_fallback_select",
+            )
+            if chosen_fb == "Custom fallback model...":
+                fallback_route = st.text_input(
+                    "Custom Fallback LiteLLM Route",
+                    value=agent.fallback_model_name or "",
+                    placeholder="e.g., gemini/gemini-2.5-flash",
+                    key="admin_llm_fallback_custom",
+                ).strip()
+            elif chosen_fb == "None (Disabled)":
+                fallback_route = ""
+            else:
+                fallback_route = chosen_fb
+        with fb_col2:
+            fallback_key_input = st.text_input(
+                "Fallback API Key Override (optional)",
+                value=st.session_state.get("llm_fallback_api_key", ""),
+                type="password",
+                placeholder="Leave blank to use provider env var",
+                key="admin_llm_fallback_key",
+            )
 
         apply_scope = st.radio(
             "Apply Scope",
@@ -1066,12 +1141,15 @@ with tab_kb:
                 else:
                     clean_key = session_key_input.strip()
                     clean_base = api_base_input.strip()
+                    clean_fb_key = fallback_key_input.strip()
                     if apply_scope.startswith("🌐"):
                         gcfg = get_global_llm_config()
                         gcfg["provider"] = selected_provider
                         gcfg["model_name"] = preview_route
                         gcfg["api_key"] = clean_key
                         gcfg["api_base"] = clean_base
+                        gcfg["fallback_model_name"] = fallback_route
+                        gcfg["fallback_api_key"] = clean_fb_key
                         gcfg["version"] += 1
                         st.session_state.llm_scope = "global"
                         st.session_state.synced_global_llm_version = gcfg["version"]
@@ -1079,17 +1157,21 @@ with tab_kb:
                         st.session_state.llm_scope = "session"
                         st.session_state.llm_session_api_key = clean_key
                         st.session_state.llm_api_base = clean_base
+                        st.session_state.llm_fallback_model = fallback_route
+                        st.session_state.llm_fallback_api_key = clean_fb_key
 
                     st.session_state.llm_provider = selected_provider
                     applied = agent.switch_model(
                         model_name=preview_route,
                         api_key=clean_key or None,
                         api_base=clean_base or None,
+                        fallback_model_name=fallback_route or None,
+                        fallback_api_key=clean_fb_key or None,
                     )
                     scope_txt = "all users (Application-Wide)" if apply_scope.startswith("🌐") else "your session only"
                     st.success(
-                        f"✅ Active LLM hot-swapped to **`{applied}`** ({selected_provider}) for **{scope_txt}**. "
-                        "Existing chat history & session memory preserved!"
+                        f"✅ Primary LLM set to **`{applied}`** · Fallback: **`{agent.fallback_model_name or 'Disabled'}`** "
+                        f"for **{scope_txt}**. Existing chat history preserved!"
                     )
                     st.rerun()
 
@@ -1100,11 +1182,15 @@ with tab_kb:
                     st.session_state.llm_scope = "global"
                     st.session_state.llm_session_api_key = ""
                     st.session_state.llm_api_base = ""
+                    st.session_state.llm_fallback_model = gcfg.get("fallback_model_name", "")
+                    st.session_state.llm_fallback_api_key = ""
                     st.session_state.synced_global_llm_version = gcfg["version"]
                     agent.switch_model(
                         model_name=gcfg["model_name"],
                         api_key=gcfg["api_key"] or None,
                         api_base=gcfg["api_base"] or None,
+                        fallback_model_name=gcfg.get("fallback_model_name") or None,
+                        fallback_api_key=gcfg.get("fallback_api_key") or None,
                     )
                     st.rerun()
 

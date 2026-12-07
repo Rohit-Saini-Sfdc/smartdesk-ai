@@ -127,3 +127,85 @@ def get_provider_credential_status(
 def list_providers() -> List[str]:
     """Return ordered list of supported LLM provider display names."""
     return list(PROVIDER_CATALOG.keys())
+
+
+# Published reference pricing per 1,000,000 tokens (USD) for FinOps cost transparency.
+# Keyed by lowercase model suffix (matched longest-first) so provider prefixes work seamlessly.
+MODEL_PRICING_PER_1M_TOKENS: Dict[str, Dict[str, float]] = {
+    "gpt-4o-mini": {"input": 0.15, "output": 0.60},
+    "gpt-4o": {"input": 2.50, "output": 10.00},
+    "gpt-4.1-mini": {"input": 0.40, "output": 1.60},
+    "gpt-4.1": {"input": 2.00, "output": 8.00},
+    "gemini-2.5-flash": {"input": 0.15, "output": 0.60},
+    "gemini-2.5-pro": {"input": 1.25, "output": 10.00},
+    "gemini-2.0-flash": {"input": 0.10, "output": 0.40},
+    "claude-3-7-sonnet": {"input": 3.00, "output": 15.00},
+    "claude-3-5-sonnet": {"input": 3.00, "output": 15.00},
+    "claude-3-5-haiku": {"input": 0.80, "output": 4.00},
+    "text-embedding-3-small": {"input": 0.02, "output": 0.00},
+}
+
+FALLBACK_MODEL_PRESETS: List[str] = [
+    "None (Disabled)",
+    "openai/gpt-4o-mini",
+    "openai/gpt-4.1-mini",
+    "gemini/gemini-2.5-flash",
+    "anthropic/claude-3-5-haiku-20241022",
+    "ollama_chat/llama3.1",
+]
+
+
+def get_default_fallback_model() -> Optional[str]:
+    """Return configured secondary fallback LiteLLM model string, defaulting to openai/gpt-4o-mini."""
+    raw = os.getenv("SMARTDESK_FALLBACK_LLM_MODEL", "openai/gpt-4o-mini").strip()
+    if not raw or raw.lower() in ("none", "disabled", "false", "off"):
+        return None
+    return raw
+
+
+def get_model_pricing(model_name: str) -> Dict[str, float]:
+    """Lookup per-1M-token input/output USD rates for any LiteLLM model identifier."""
+    low = (model_name or "").strip().lower()
+    if low.startswith("ollama"):
+        return {"input": 0.0, "output": 0.0}
+
+    short = low.split("/", 1)[1] if "/" in low else low
+    # Longest key match first so 'gpt-4o-mini' matches before 'gpt-4o'
+    for key in sorted(MODEL_PRICING_PER_1M_TOKENS.keys(), key=len, reverse=True):
+        if key in short:
+            return MODEL_PRICING_PER_1M_TOKENS[key]
+
+    # Conservative default rate for unknown cloud models
+    return {"input": 1.00, "output": 4.00}
+
+
+def calculate_turn_cost_usd(
+    model_name: str,
+    input_tokens: int,
+    output_tokens: int,
+    embedding_tokens: int = 0,
+) -> Dict[str, Any]:
+    """
+    Calculate transparent per-query/per-task USD cost breakdown across LLM input,
+    LLM output, and optional dense embedding tokens.
+    """
+    rates = get_model_pricing(model_name)
+    emb_rate = MODEL_PRICING_PER_1M_TOKENS["text-embedding-3-small"]["input"]
+
+    input_cost = (max(0, input_tokens) / 1_000_000.0) * rates["input"]
+    output_cost = (max(0, output_tokens) / 1_000_000.0) * rates["output"]
+    embedding_cost = (max(0, embedding_tokens) / 1_000_000.0) * emb_rate
+    total_cost = input_cost + output_cost + embedding_cost
+
+    return {
+        "model": model_name,
+        "input_tokens": max(0, input_tokens),
+        "output_tokens": max(0, output_tokens),
+        "embedding_tokens": max(0, embedding_tokens),
+        "total_tokens": max(0, input_tokens) + max(0, output_tokens) + max(0, embedding_tokens),
+        "input_rate_per_1m": rates["input"],
+        "output_rate_per_1m": rates["output"],
+        "llm_cost_usd": round(input_cost + output_cost, 6),
+        "embedding_cost_usd": round(embedding_cost, 6),
+        "total_cost_usd": round(total_cost, 6),
+    }
