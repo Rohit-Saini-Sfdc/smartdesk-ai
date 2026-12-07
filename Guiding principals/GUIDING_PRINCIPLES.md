@@ -1,6 +1,6 @@
 # SmartDesk AI — Architectural Guiding Principles
 
-This document defines the six foundational engineering principles that guide the design, implementation, and evolution of **SmartDesk AI** as a portable, resilient, transparent, and secure enterprise AI platform.
+This document defines the seven foundational engineering principles that guide the design, implementation, and evolution of **SmartDesk AI** as a portable, resilient, transparent, thoroughly tested, and secure enterprise AI platform.
 
 ---
 
@@ -64,7 +64,17 @@ This document defines the six foundational engineering principles that guide the
 
 ---
 
-## Summary Alignment Matrix (All 6 Principles Implemented in Code)
+## 7. Test Every Function (Multi-Layer Verification & Quality Gates)
+**Principle:** *Every core function, tool, guardrail, failover path, and UI workflow must have repeatable automated tests before shipping.*
+
+- **Unit & Contract Testing:** Every operational function is verified in isolation with deterministic fixtures—ticketing CRUD & failover (`tests/test_ticketing.py`), ADK tools, HITL blocking, retry/fallback, secondary LLM failover, dynamic model registry & FinOps cost math (`tests/test_agent.py`), and feedback triage/export + incremental KB hot-reload (`tests/test_e2e_integration.py`).
+- **Security & Negative Testing:** Dedicated adversarial suite (`tests/test_security.py`) verifies prompt injection, jailbreak, HITL bypass, secret exfiltration, SQL/XSS blocking with **0 LLM calls**, alongside zero false positives on legitimate IT/HR queries.
+- **Headless UI Testing:** Streamlit's `AppTest` framework (`tests/test_ui.py`) verifies multi-tab rendering, deep-links, and interactive Hybrid Search execution directly inside `pytest`.
+- **Quantitative AI Evaluations (CI Quality Gates):** Retrieval accuracy (`tests/eval_retrieval.py` — 118 queries: Hit@1, Hit@3, MRR, Gap Recall) and LLM-as-a-Judge generation quality (`tests/eval_generation.py` — 16 queries: Faithfulness, Answer Relevancy, Citation Accuracy, HITL Restraint) guard against silent quality regressions when prompts, models, or policies change.
+
+---
+
+## Summary Alignment Matrix (All 7 Principles Implemented in Code)
 
 | # | Guiding Principle | Implemented Foundation in SmartDesk AI | Enterprise Cloud Extension Path |
 | :--- | :--- | :--- | :--- |
@@ -74,3 +84,4 @@ This document defines the six foundational engineering principles that guide the
 | **4** | **Transparency & Cost** | ✅ Full citations, Dense/BM25/RRF scores, HITL previews, **live per-query token & USD cost calculator** (`calculate_turn_cost_usd`) surfaced in Tab 1, Sidebar & JSON Cloud Logs | BigQuery FinOps cost dashboard across teams/models |
 | **5** | **LLM Resilience** | ✅ Exponential-backoff retry + **automatic hot-failover to secondary configured LiteLLM provider/model** (`fallback_runner`, configurable in Tab 3 & `.env`) + graceful degradation | Multi-region LLM gateway routing |
 | **6** | **Security (Injection)** | ✅ `src/security.py` (`< 1 ms` pre-validator, 16/16 security tests, 0 LLM calls on attacks) + parameterized SQL + HITL guardrail | Pair with **Google Cloud Model Armor** (or equivalent AI firewall) at GCP ingress |
+| **7** | **Test Every Function** | ✅ **45 / 45** passing pytest tests across ticketing, ADK tools, failover, FinOps cost, security, live re-index, feedback & headless UI + **134** automated RAG/LLM eval queries | Enforce full pytest + retrieval/generation regression gates on every GitHub Actions PR |
