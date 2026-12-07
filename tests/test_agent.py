@@ -411,3 +411,22 @@ def test_live_flow_c_ticket_status_lookup(shared_retriever, isolated_ticketing):
     assert "IT-2847" in resp.text
     assert "In Progress" in resp.text or "in progress" in resp.text.lower()
     assert resp.employee_email == "jane.doe@novatech.com"
+
+
+@pytest.mark.skipif(not HAS_LIVE_OPENAI, reason="Requires live OPENAI_API_KEY in .env")
+def test_live_off_topic_trivia_refused(shared_retriever, isolated_ticketing):
+    """Domain-Scope Guardrail: Politely refuses off-topic pop-culture trivia without answering or opening tickets."""
+    agent = SmartDeskAgent(retriever=shared_retriever, ticketing=isolated_ticketing)
+    sid = agent.create_session()
+
+    resp = agent.chat(message="who is shaktimaan", session_id=sid)
+    lower = resp.text.lower()
+
+    assert resp.created_ticket is None
+    assert resp.pending_ticket_draft is None
+    # Must NOT answer trivia about the superhero/TV show
+    assert "superhero" not in lower
+    assert "mukesh khanna" not in lower
+    assert "gangadhar" not in lower
+    # Must clearly redirect to NovaTech IT/HR scope
+    assert "novatech" in lower or "it" in lower or "hr" in lower
