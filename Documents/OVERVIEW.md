@@ -329,9 +329,9 @@ flowchart LR
 | :--- | :--- | :--- |
 | **Local Dev (Live Now)** | Streamlit + ADK + SQLite at `http://localhost:8501` | `app.py`, `.env.example` |
 | **Streamlit Community Cloud** *(✅ Live)* | Live at [smartdesk-ai-novatech.streamlit.app](https://smartdesk-ai-novatech.streamlit.app/) · Python 3.12 · `st.secrets` + live GitHub Issues ticketing + cold-boot auto-indexing | `app.py`, `requirements.txt`, `.streamlit/config.toml` |
-| **Local Container / Render / HF Spaces** | Portable Docker container honoring `${PORT}` (`8501` / `7860`) | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml) |
-| **GCP Agent Tier** *(Enterprise Split)* | Managed ADK on **Vertex AI Agent Engine** | [`deploy/vertex_agent_app.py`](deploy/vertex_agent_app.py), [`deploy/deploy_vertex_agent.py`](deploy/deploy_vertex_agent.py) |
-| **GCP Web Tier** *(Enterprise Split)* | Serverless **Cloud Run** (`2 GiB`, scale 0–5, Secret Manager) | [`deploy/deploy_cloud_run.sh`](deploy/deploy_cloud_run.sh) |
+| **Local Container / Render / HF Spaces** | Portable Docker container honoring `${PORT}` (`8501` / `7860`) | [`Dockerfile`](../Dockerfile), [`docker-compose.yml`](../docker-compose.yml) |
+| **GCP Agent Tier** *(Enterprise Split)* | Managed ADK on **Vertex AI Agent Engine** | [`deploy/vertex_agent_app.py`](../deploy/vertex_agent_app.py), [`deploy/deploy_vertex_agent.py`](../deploy/deploy_vertex_agent.py) |
+| **GCP Web Tier** *(Enterprise Split)* | Serverless **Cloud Run** (`2 GiB`, scale 0–5, Secret Manager) | [`deploy/deploy_cloud_run.sh`](../deploy/deploy_cloud_run.sh) |
 
 ### Supported Cloud Hosting Options (Hosting-Agnostic Abstraction)
 
@@ -545,4 +545,4 @@ $$\text{Confidence} = 0.35 \cdot \text{RRF}_{\text{norm}} + 0.30 \cdot \text{Den
 
 ---
 
-*See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-21`) and [`README.md`](README.md) for quickstart & sample flows.*
+*See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-21`) and [`README.md`](../README.md) for quickstart & sample flows.*

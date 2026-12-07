@@ -8,7 +8,7 @@
 
 ## Core Functions (Initial PRD Scope)
 
-All core capabilities defined in the original Product Requirements Document ([`REQUIREMENTS.md`](REQUIREMENTS.md)):
+All core capabilities defined in the original Product Requirements Document ([`Documents/REQUIREMENTS.md`](Documents/REQUIREMENTS.md)):
 
 1. **Curated 50-Policy Knowledge Base & 6 Deliberate Gaps**:
    - Authoritative enterprise documentation across **4 domains**: IT Support (15), HR Policies (15), Onboarding (10), and Payroll & Compensation (10), stored in canonical JSON (`data/knowledge_base/kb_entries.json`) with compiled Markdown files and **6 engineered escalation gaps** (`deliberate_gaps.json`).
@@ -33,7 +33,7 @@ All core capabilities defined in the original Product Requirements Document ([`R
 
 ## Additional Functions (Enterprise & Production Extensions)
 
-Capabilities engineered beyond the initial PRD to meet production security, FinOps, resilience, and operational standards ([`GUIDING_PRINCIPLES.md`](Guiding%20principals/GUIDING_PRINCIPLES.md)):
+Capabilities engineered beyond the initial PRD to meet production security, FinOps, resilience, and operational standards ([`Documents/GUIDING_PRINCIPLES.md`](Documents/GUIDING_PRINCIPLES.md)):
 
 1. **Portable App Lock & Session FinOps Caps (`src/access_control.py`)**:
    - Optional secret-backed access gate (`APP_ACCESS_CODE` via constant-time `hmac.compare_digest` + optional `ALLOWED_EMAILS` whitelist) that runs **before** RAG, LLM, or Ticketing initialization (**\$0 spent** by unauthenticated visitors), with a sidebar **🔒 Lock / Sign Out** control.
@@ -57,7 +57,7 @@ Capabilities engineered beyond the initial PRD to meet production security, FinO
 9. **Multi-Platform Cloud Deployment & OpenTelemetry GCP Observability (`deploy/`, `Dockerfile`)**:
    - Live **Streamlit Community Cloud** deployment (`st.secrets` auto-sync + cold-boot auto-indexing), portable Docker/Compose images, **Vertex AI Agent Engine + Cloud Run** Enterprise Split deployment scripts (Secret Manager wired), and native OpenTelemetry → **GCP Cloud Trace** & structured JSON **Cloud Logging**.
 10. **Expanded Verification & Guiding Principles Charter**:
-    - 7 formalized engineering principles (`Guiding principals/GUIDING_PRINCIPLES.md`) backed by **58 automated pytest tests** covering access control, ticketing, ADK tools, failover, FinOps cost math, YAML-backed adversarial security, off-topic refusal, Trending FAQs, feedback triage, live re-indexing, and headless Streamlit `AppTest` UI.
+    - 7 formalized engineering principles (`Documents/GUIDING_PRINCIPLES.md`) backed by **58 automated pytest tests** covering access control, ticketing, ADK tools, failover, FinOps cost math, YAML-backed adversarial security, off-topic refusal, Trending FAQs, feedback triage, live re-indexing, and headless Streamlit `AppTest` UI.
 
 ---
 
@@ -124,11 +124,11 @@ smartdesk-ai/
 ├── docker-compose.yml                  # Local Docker Compose orchestration
 ├── .env.example                        # Environment template (LLM Providers, GitHub, GCP, LangSmith)
 ├── README.md                           # Project overview, benchmarks, quickstart & GCP runbook
-├── OVERVIEW.md                         # Executive & Technical Demo Guide (11 Mermaid diagrams + 9 live demos)
-├── Guiding principals/
-│   └── GUIDING_PRINCIPLES.md           # 7 Core Engineering Principles (Abstraction, OTel, Cost, Resilience, Security, Testing)
-├── REQUIREMENTS.md                     # Product Requirements Document (PRD)
-├── journey.md                          # Chronological progress & Architecture Decisions (AD-01..AD-21)
+├── Documents/
+│   ├── OVERVIEW.md                     # Executive & Technical Demo Guide (11 Mermaid diagrams + 9 live demos)
+│   ├── REQUIREMENTS.md                 # Product Requirements Document (PRD)
+│   ├── GUIDING_PRINCIPLES.md           # 7 Core Engineering Principles (Abstraction, OTel, Cost, Resilience, Security, Testing)
+│   └── journey.md                      # Chronological progress & Architecture Decisions (AD-01..AD-21)
 ├── requirements.txt                    # Project dependencies
 ├── pytest.ini                          # Pytest path & discovery configuration
 ├── .streamlit/
@@ -297,7 +297,7 @@ Local container testing is also available via `docker compose up --build`.
 ---
 
 ## Architecture & Design Decisions Summary
-Full chronological logs and architectural rationale (**AD-01** through **AD-21**) are documented in [`journey.md`](journey.md) and presented visually in [`OVERVIEW.md`](OVERVIEW.md). Highlights:
+Full chronological logs and architectural rationale (**AD-01** through **AD-21**) are documented in [`Documents/journey.md`](Documents/journey.md) and presented visually in [`Documents/OVERVIEW.md`](Documents/OVERVIEW.md). Highlights:
 - **Dual-Chunking & Parent Document Retrieval (AD-07):** Indexes both `policy_body` and synthetic `faq_keywords` chunks to overcome query-document asymmetry while always passing 100% of the complete parent policy to the LLM.
 - **Resilient Dual-Backend Ticketing (AD-08 & AD-13):** Embeds lossless JSON metadata (`<!-- smartdesk_meta: {...} -->`) in GitHub Issues (shared persistent store across cloud tiers with 502 retry recovery) with host-aware SQLite failover.
 - **Two-Stage Programmatic HITL Guardrail (AD-09):** Combines `draft_support_ticket` + `create_support_ticket(user_confirmed=True)` backed by Google ADK `ToolContext.state`, powering both conversational confirmation and interactive Streamlit Approve/Cancel cards.
