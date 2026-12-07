@@ -6,33 +6,58 @@
 
 ---
 
-## Key Features
+## Core Functions (Initial PRD Scope)
 
-1. **Hybrid Retrieval-Augmented Generation (Hybrid RAG)**:
-   - Combines dense semantic vector search (**ChromaDB** with OpenAI `text-embedding-3-small`) and sparse lexical search (**BM25** with custom suffix stemming).
-   - Merges results using **Reciprocal Rank Fusion (RRF)** ($k=60$) to balance conceptual meaning with exact keyword matching (e.g., product names, forms, policy numbers).
-   - Strict source attribution citations with zero hallucination.
+All core capabilities defined in the original Product Requirements Document ([`REQUIREMENTS.md`](REQUIREMENTS.md)):
 
-2. **Confidence Gating & Autonomous Escalation**:
-   - Calculates a normalized confidence score $[0.0, 1.0]$.
-   - Detects when queries fall below confidence thresholds or match engineered out-of-scope gaps (e.g., physical hardware defects, parking permits, production database access).
-   - Automatically transitions to the **Ticket Creation Flow** instead of fabricating answers.
+1. **Curated 50-Policy Knowledge Base & 6 Deliberate Gaps**:
+   - Authoritative enterprise documentation across **4 domains**: IT Support (15), HR Policies (15), Onboarding (10), and Payroll & Compensation (10), stored in canonical JSON (`data/knowledge_base/kb_entries.json`) with compiled Markdown files and **6 engineered escalation gaps** (`deliberate_gaps.json`).
+2. **Hybrid Retrieval-Augmented Generation (Hybrid RAG)**:
+   - Dual-chunking (`policy_body` + synthetic `faq_keywords`) combining dense semantic vector search (**ChromaDB** + OpenAI `text-embedding-3-small`) and sparse lexical search (**BM25Okapi** with custom suffix stemming).
+   - Merges results using **Reciprocal Rank Fusion (RRF, $k=60$)** with full Parent Document Resolution and strict source citations (`[Source: HR-01]`) enforcing zero hallucination.
+3. **Confidence Gating & Autonomous Escalation**:
+   - Computes a calibrated confidence score $[0.0, 1.0]$ (`>= 0.38` gate) and detects out-of-scope queries or deliberate gaps (physical hardware damage, basement parking, 9-month sabbaticals, production AWS root access, visas, lost badges).
+   - Refuses to guess and smoothly transitions into the **Ticket Creation Flow**.
+4. **Human-in-the-Loop (HITL) Ticket Creation (Write)**:
+   - Gathers and validates mandatory fields: Employee Email, Issue Title, Description, Category (`IT Support` or `HR Policies`), and Priority (`Low`–`Critical`).
+   - Enforces a two-stage programmatic guardrail (`draft_support_ticket` → interactive approval preview → `create_support_ticket(user_confirmed=True)`).
+   - Submits tickets to **GitHub Issues REST API** with automatic **SQLite local fallback**, returning Ticket ID, direct link, and SLA guidance.
+5. **Real-Time Ticket Status Tracking & Comments (Read)**:
+   - Queries tickets by ID or email (recalled automatically from session memory), handles zero, single, or multiple tickets (`IT-2847`, `HR-1088`, `HR-1092`), displays status (`Open`, `In Progress`, `Resolved`, `Closed`) and technician comments, and appends follow-up notes.
+6. **Multi-Turn Session Memory & 3-Tab Streamlit Web App**:
+   - Retains employee identity, active ticket drafts, and conversation context across turns inside a 3-tab web app (**Tab 1** Chat + HITL Confirmation Card, **Tab 2** Live Ticket Dashboard, **Tab 3** KB & Eval Explorer), handling greetings and polite conversational flows.
+7. **LangSmith Observability & Automated Evaluation Suite**:
+   - Live **LangSmith** (`@traceable`) run monitoring, offline graceful failover, quantitative Retrieval (118 queries) & LLM-as-a-Judge Generation (16 queries) benchmarks, and modular pytest coverage.
 
-3. **Human-in-the-Loop (HITL) Ticket Creation**:
-   - Gathers mandatory fields: Employee Email, Issue Title, Description, Category (`IT Support` or `HR Policies`), and Priority.
-   - Presents an interactive preview summary for explicit employee approval before executing write operations.
-   - Integrates with external ticketing systems (**GitHub Issues REST API**) with an automatic **SQLite local fallback** for offline environments.
+---
 
-4. **Real-Time Ticket Status Tracking**:
-   - Queries tickets associated with the employee's email.
-   - Handles single or multiple tickets with interactive selection, displaying current status (`Open`, `In Progress`, `Resolved`, `Closed`) and technician comments.
+## Additional Functions (Enterprise & Production Extensions)
 
-5. **Enterprise Security, FinOps & Multi-Platform Observability**:
-   - **Pre-Validation Input Security Guardrail** (`src/security.py`, `< 1 ms`, 0 LLM calls) + strict IT/HR domain-scope off-topic deflection.
-   - **Portable Secret-Backed Access Control & Session FinOps Caps** (`src/access_control.py`: `APP_ACCESS_CODE`, `ALLOWED_EMAILS`, `MAX_SESSION_COST_USD`, `MAX_SESSION_QUERIES`).
-   - **FinOps Transparency & LLM Resilience**: Live per-query & cumulative session token/USD cost tracking + automatic secondary LLM failover (`LiteLLM`).
-   - **Dynamic Trending FAQs (30d) & Closed-Loop 👍/👎 Feedback**: PII-safe policy-grouped trending prompts + admin triage & regression eval export.
-   - **Unified Observability**: Native OpenTelemetry → **GCP Cloud Trace**, structured JSON Cloud Logging, and **LangSmith** (`@traceable`).
+Capabilities engineered beyond the initial PRD to meet production security, FinOps, resilience, and operational standards ([`GUIDING_PRINCIPLES.md`](Guiding%20principals/GUIDING_PRINCIPLES.md)):
+
+1. **Portable App Lock & Session FinOps Caps (`src/access_control.py`)**:
+   - Optional secret-backed access gate (`APP_ACCESS_CODE` via constant-time `hmac.compare_digest` + optional `ALLOWED_EMAILS` whitelist) that runs **before** RAG, LLM, or Ticketing initialization (**\$0 spent** by unauthenticated visitors), with a sidebar **🔒 Lock / Sign Out** control.
+   - Optional per-session FinOps caps (`MAX_SESSION_COST_USD` / `MAX_SESSION_QUERIES`) to prevent runaway API spend on shared cloud demos.
+2. **Pre-Validation Input Security Guardrail (`src/security.py`) & Strict Off-Topic Deflection**:
+   - `< 1 ms`, **zero-LLM-cost** Python pre-validator blocking prompt injections, system-prompt extraction, HITL bypass (`user_confirmed=True`), jailbreaks, secret exfiltration, SQL/XSS/shell payloads, and >4,000-char inputs with structured JSON `smartdesk_security_block` audit logs.
+   - Strict IT/HR domain-scope boundary that politely declines unrelated trivia (e.g., pop culture or general knowledge) without answering from LLM world knowledge or opening unnecessary tickets.
+3. **Admin Runtime LLM Hot-Swap & Automatic Secondary LLM Failover (`src/agent/config.py`, `src/agent/agent.py`)**:
+   - Live **Tab 3** Admin configurator to switch across OpenAI, Google Gemini, Anthropic Claude, Vertex AI, Ollama, or custom LiteLLM endpoints with **`🌐 All Users (App-Wide)`** vs. **`👤 My Session Only`** scope without losing conversation history.
+   - Exponential-backoff retry plus **automatic failover to a secondary configured LLM** (`SMARTDESK_FALLBACK_LLM_MODEL`) sharing the same ADK session state.
+4. **Live FinOps Cost & Token Transparency**:
+   - Extracts real `usage_metadata` tokens (input, output, and embeddings) per turn, calculates exact USD costs (`calculate_turn_cost_usd`), displays per-turn & cumulative session cost/tokens in Tab 1 and the Sidebar, and logs FinOps fields in structured JSON telemetry.
+5. **Dynamic Trending FAQs — Rolling 30-Day Window (`src/faq_analytics.py`)**:
+   - Groups differently phrased questions by their `#1` matched policy `doc_id` (deduplicated once per session, excluding blocked/escalated queries) to display PII-safe canonical FAQ buttons with hit badges (`3×`) in the Sidebar plus Tab 3 analytics & CSV export.
+6. **Closed-Loop 👍 / 👎 Human Feedback & Self-Improvement Flywheel (`src/feedback.py`)**:
+   - Inline thumbs-up/down controls under every Tab 1 answer (with failure categories & notes), Tab 3 Admin CSAT dashboard & triage (`New` → `Reviewed` → `Resolved`), CSV export, and one-click **Regression Eval JSON** export.
+7. **Zero-Downtime Live Incremental Policy Editing & Re-Indexing (`upsert_document` + `reload_indexes`)**:
+   - Tab 3 Admin panel to edit or add policies live, incrementally re-chunking/re-embedding only the modified `doc_id` (~0.4s) and hot-reloading ChromaDB + BM25 with zero server restarts.
+8. **Deep-Link Ticket Routing, Host-Aware URLs & GitHub 502 Recovery**:
+   - `?tab=tickets&id=...` automatically opens Tab 2 and highlights the requested ticket; SQLite ticket links auto-detect the live origin via `st.context.url` / `APP_BASE_URL` (no hardcoded `localhost`); `GitHubBackend.test_connection()` retries transient 5xx gateway errors automatically.
+9. **Multi-Platform Cloud Deployment & OpenTelemetry GCP Observability (`deploy/`, `Dockerfile`)**:
+   - Live **Streamlit Community Cloud** deployment (`st.secrets` auto-sync + cold-boot auto-indexing), portable Docker/Compose images, **Vertex AI Agent Engine + Cloud Run** Enterprise Split deployment scripts (Secret Manager wired), and native OpenTelemetry → **GCP Cloud Trace** & structured JSON **Cloud Logging**.
+10. **Expanded Verification & Guiding Principles Charter**:
+    - 7 formalized engineering principles (`Guiding principals/GUIDING_PRINCIPLES.md`) backed by **56 automated pytest tests** covering access control, ticketing, ADK tools, failover, FinOps cost math, adversarial security, off-topic refusal, Trending FAQs, feedback triage, live re-indexing, and headless Streamlit `AppTest` UI.
 
 ---
 
