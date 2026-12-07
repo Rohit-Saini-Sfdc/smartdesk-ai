@@ -130,7 +130,12 @@ def test_github_backend_parsing():
 
 def test_ticketing_service_local_flow(temp_sqlite_backend):
     """Test TicketingService operating in standalone SQLite mode."""
-    service = TicketingService(sqlite_db_path=str(temp_sqlite_backend.db_path))
+    service = TicketingService(
+        github_token="",
+        github_owner="",
+        github_repo="",
+        sqlite_db_path=str(temp_sqlite_backend.db_path),
+    )
     assert not service.is_github_active
     assert "SQLite" in service.get_backend_status()
 
@@ -179,3 +184,47 @@ def test_ticketing_service_github_failover(temp_sqlite_backend):
         assert ticket is not None
         assert ticket.backend == "sqlite"
         assert ticket.employee_email == "failover.user@novatech.com"
+
+
+def test_sqlite_ticket_urls_avoid_hardcoded_localhost(temp_sqlite_backend, monkeypatch):
+    """Verify SQLite ticket URLs use APP_BASE_URL when set and relative links otherwise (never hardcoded localhost)."""
+    # 1. Without APP_BASE_URL -> relative host-agnostic URL
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
+    req = TicketCreateRequest(
+        employee_email="cloud.user@novatech.com",
+        title="Screen flickering on cloud demo",
+        description="Testing cloud-safe deep link URL generation.",
+        category=TicketCategory.IT_SUPPORT.value,
+        priority=TicketPriority.MEDIUM.value,
+    )
+    created = temp_sqlite_backend.create_ticket(req)
+    assert created.url == f"/?tab=tickets&id={created.ticket_id}"
+    assert "localhost" not in created.url
+
+    # 2. With APP_BASE_URL set -> uses deployed origin dynamically even for existing rows
+    monkeypatch.setenv("APP_BASE_URL", "https://smartdesk-ai-novatech.streamlit.app/")
+    fetched = temp_sqlite_backend.get_ticket_by_id(created.ticket_id)
+    assert fetched is not None
+    assert fetched.url == f"https://smartdesk-ai-novatech.streamlit.app/?tab=tickets&id={created.ticket_id}"
+
+    # 3. Legacy hardcoded localhost URL stored in DB is normalized on read
+    with temp_sqlite_backend._get_connection() as conn:
+        conn.execute(
+            "UPDATE tickets SET url = ? WHERE ticket_ref = ?",
+            (f"http://localhost:8501/?tab=tickets&id={created.ticket_id}", created.ticket_id),
+        )
+        conn.commit()
+    normalized = temp_sqlite_backend.get_ticket_by_id(created.ticket_id)
+    assert normalized is not None
+    assert normalized.url == f"https://smartdesk-ai-novatech.streamlit.app/?tab=tickets&id={created.ticket_id}"
+
+
+def test_github_test_connection_retries_transient_502():
+    """Verify GitHubBackend.test_connection recovers from a transient 502 gateway response."""
+    backend = GitHubBackend(token="tok", owner="owner", repo="repo")
+    resp_502 = MagicMock(status_code=502)
+    resp_200 = MagicMock(status_code=200)
+    with patch("src.ticketing.github_backend.requests.get", side_effect=[resp_502, resp_200]) as mock_get, \
+         patch("src.ticketing.github_backend.time.sleep"):
+        assert backend.test_connection(max_retries=3) is True
+        assert mock_get.call_count == 2

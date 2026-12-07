@@ -5,6 +5,7 @@ Acts as a zero-configuration default and automatic failover engine.
 """
 
 import logging
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,6 +14,31 @@ from typing import Any, Dict, List, Optional
 from .models import TicketComment, TicketCreateRequest, TicketPriority, TicketResponse, TicketStatus
 
 logger = logging.getLogger(__name__)
+
+
+def _build_ticket_url(ticket_ref: str) -> str:
+    """
+    Build a host-aware deep link for a SQLite-backed ticket.
+    Uses APP_BASE_URL when configured (auto-detected by Streamlit on cloud/local),
+    falling back to a host-agnostic relative link (`/?tab=tickets&id=...`) instead of localhost.
+    """
+    base_url = os.getenv("APP_BASE_URL", "").strip().rstrip("/")
+    if base_url:
+        return f"{base_url}/?tab=tickets&id={ticket_ref}"
+    return f"/?tab=tickets&id={ticket_ref}"
+
+
+def _normalize_ticket_url(stored_url: str, ticket_ref: str) -> str:
+    """Upgrade legacy localhost or relative stored SQLite URLs to the current host dynamically."""
+    url = (stored_url or "").strip()
+    if (
+        not url
+        or url.startswith("http://localhost:")
+        or url.startswith("http://127.0.0.1:")
+        or url.startswith("/?tab=tickets")
+    ):
+        return _build_ticket_url(ticket_ref)
+    return url
 
 
 class SQLiteBackend:
@@ -85,7 +111,7 @@ class SQLiteBackend:
                     TicketStatus.OPEN.value,
                     now,
                     now,
-                    "http://localhost:8501/?tab=tickets&id=HR-1088"
+                    _build_ticket_url("HR-1088")
                 ))
                 cursor.execute("""
                     INSERT INTO comments (ticket_ref, author, comment, created_at)
@@ -111,7 +137,7 @@ class SQLiteBackend:
                     TicketStatus.IN_PROGRESS.value,
                     now,
                     now,
-                    "http://localhost:8501/?tab=tickets&id=IT-2847"
+                    _build_ticket_url("IT-2847")
                 ))
                 cursor.execute("""
                     INSERT INTO comments (ticket_ref, author, comment, created_at)
@@ -137,7 +163,7 @@ class SQLiteBackend:
                     TicketStatus.OPEN.value,
                     now,
                     now,
-                    "http://localhost:8501/?tab=tickets&id=HR-1092"
+                    _build_ticket_url("HR-1092")
                 ))
                 cursor.execute("""
                     INSERT INTO comments (ticket_ref, author, comment, created_at)
@@ -163,7 +189,7 @@ class SQLiteBackend:
             cursor.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM tickets")
             next_id = cursor.fetchone()[0]
             ticket_ref = f"{prefix}-{3000 + next_id}"
-            url = f"http://localhost:8501/?tab=tickets&id={ticket_ref}"
+            url = _build_ticket_url(ticket_ref)
 
             cursor.execute("""
                 INSERT INTO tickets (ticket_ref, employee_email, title, description, category, priority, status, created_at, updated_at, url)
@@ -222,7 +248,7 @@ class SQLiteBackend:
                     created_at=r["created_at"],
                     updated_at=r["updated_at"],
                     comments=comments,
-                    url=r["url"],
+                    url=_normalize_ticket_url(r["url"], r["ticket_ref"]),
                     backend="sqlite"
                 ))
             return tickets
@@ -252,7 +278,7 @@ class SQLiteBackend:
                 created_at=r["created_at"],
                 updated_at=r["updated_at"],
                 comments=comments,
-                url=r["url"],
+                url=_normalize_ticket_url(r["url"], r["ticket_ref"]),
                 backend="sqlite"
             )
 
@@ -296,7 +322,7 @@ class SQLiteBackend:
                     created_at=r["created_at"],
                     updated_at=r["updated_at"],
                     comments=comments,
-                    url=r["url"],
+                    url=_normalize_ticket_url(r["url"], r["ticket_ref"]),
                     backend="sqlite"
                 ))
             return tickets

@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import requests
@@ -32,9 +33,9 @@ class GitHubBackend:
         owner: Optional[str] = None,
         repo: Optional[str] = None,
     ):
-        self.token = token or os.getenv("GITHUB_TOKEN", "")
-        self.owner = owner or os.getenv("GITHUB_REPO_OWNER", "")
-        self.repo = repo or os.getenv("GITHUB_REPO_NAME", "")
+        self.token = (token if token is not None else os.getenv("GITHUB_TOKEN", "")).strip()
+        self.owner = (owner if owner is not None else os.getenv("GITHUB_REPO_OWNER", "")).strip()
+        self.repo = (repo if repo is not None else os.getenv("GITHUB_REPO_NAME", "")).strip()
         self.api_base = f"https://api.github.com/repos/{self.owner}/{self.repo}" if self.owner and self.repo else ""
 
     def is_configured(self) -> bool:
@@ -49,16 +50,35 @@ class GitHubBackend:
             "User-Agent": "SmartDesk-AI-Agent",
         }
 
-    def test_connection(self) -> bool:
-        """Verify repository access and token permissions."""
+    def test_connection(self, max_retries: int = 3) -> bool:
+        """Verify repository access and token permissions with transient-error retries."""
         if not self.is_configured():
             return False
-        try:
-            resp = requests.get(self.api_base, headers=self._get_headers(), timeout=5)
-            return resp.status_code == 200
-        except Exception as e:
-            logger.warning(f"GitHub connection test failed: {e}")
-            return False
+        for attempt in range(1, max(1, max_retries) + 1):
+            try:
+                resp = requests.get(self.api_base, headers=self._get_headers(), timeout=6)
+                if resp.status_code == 200:
+                    return True
+                # Retry transient GitHub 5xx gateway errors (e.g. 502/503/504)
+                if resp.status_code >= 500 and attempt < max_retries:
+                    logger.warning(
+                        f"GitHub connection test returned HTTP {resp.status_code} "
+                        f"(attempt {attempt}/{max_retries}); retrying..."
+                    )
+                    time.sleep(0.5 * attempt)
+                    continue
+                logger.warning(f"GitHub connection test failed with HTTP {resp.status_code}.")
+                return False
+            except Exception as e:
+                if attempt < max_retries:
+                    logger.warning(
+                        f"GitHub connection test error (attempt {attempt}/{max_retries}): {e}; retrying..."
+                    )
+                    time.sleep(0.5 * attempt)
+                    continue
+                logger.warning(f"GitHub connection test failed: {e}")
+                return False
+        return False
 
     def _build_body(self, req: TicketCreateRequest, timestamp: str) -> str:
         """Format issue body with embedded metadata comment and human-readable markdown."""

@@ -9,6 +9,7 @@ import os
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List
+from urllib.parse import urlsplit
 
 import streamlit as st
 from dotenv import load_dotenv
@@ -39,14 +40,42 @@ from src.ticketing.service import TicketingService
 
 load_dotenv()
 
-# Sync Streamlit Community Cloud st.secrets into os.environ so LiteLLM, ADK,
-# ChromaDB/OpenAI embeddings, GitHub ticketing, and LangSmith pick them up seamlessly.
-try:
-    for _sec_key, _sec_val in st.secrets.items():
-        if isinstance(_sec_val, (str, int, float, bool)) and _sec_key not in os.environ:
-            os.environ[_sec_key] = str(_sec_val)
-except Exception:
-    pass
+# Sync Streamlit Community Cloud st.secrets into os.environ (supporting both top-level
+# keys and one-level nested TOML sections) so LiteLLM, ADK, OpenAI embeddings,
+# GitHub ticketing, and LangSmith pick them up seamlessly.
+def _sync_streamlit_secrets_to_env() -> None:
+    try:
+        for _sec_key, _sec_val in st.secrets.items():
+            if isinstance(_sec_val, (str, int, float, bool)):
+                val_str = str(_sec_val).strip()
+                if val_str and not os.environ.get(_sec_key):
+                    os.environ[_sec_key] = val_str
+            elif hasattr(_sec_val, "items"):
+                for _sub_key, _sub_val in _sec_val.items():
+                    if isinstance(_sub_val, (str, int, float, bool)):
+                        val_str = str(_sub_val).strip()
+                        if val_str and not os.environ.get(_sub_key):
+                            os.environ[_sub_key] = val_str
+    except Exception:
+        pass
+
+
+def _sync_app_base_url() -> None:
+    """Auto-detect the live public app origin (e.g. https://smartdesk-ai-novatech.streamlit.app)."""
+    if os.environ.get("APP_BASE_URL", "").strip():
+        return
+    try:
+        ctx_url = getattr(st.context, "url", None)
+        if ctx_url:
+            parsed = urlsplit(str(ctx_url))
+            if parsed.scheme in ("http", "https") and parsed.netloc:
+                os.environ["APP_BASE_URL"] = f"{parsed.scheme}://{parsed.netloc}"
+    except Exception:
+        pass
+
+
+_sync_streamlit_secrets_to_env()
+_sync_app_base_url()
 
 BASE_DIR = Path(__file__).resolve().parent
 KB_PATH = BASE_DIR / "data" / "knowledge_base" / "kb_entries.json"
@@ -156,8 +185,17 @@ def get_retriever() -> HybridRetriever:
 
 
 @st.cache_resource(show_spinner="Connecting Ticketing Service...")
-def get_ticketing_service() -> TicketingService:
+def _cached_ticketing_service(config_fingerprint: str) -> TicketingService:
     return TicketingService()
+
+
+def get_ticketing_service() -> TicketingService:
+    fingerprint = "|".join([
+        "1" if os.environ.get("GITHUB_TOKEN", "").strip() else "0",
+        os.environ.get("GITHUB_REPO_OWNER", "").strip(),
+        os.environ.get("GITHUB_REPO_NAME", "").strip(),
+    ])
+    return _cached_ticketing_service(fingerprint)
 
 
 @st.cache_resource
@@ -846,7 +884,7 @@ with tab_tickets:
                 with meta_r:
                     st.caption(f"Created: {t.created_at[:19].replace('T', ' ')} UTC")
                     st.caption(f"Updated: {t.updated_at[:19].replace('T', ' ')} UTC")
-                    if t.url.startswith("http"):
+                    if t.url.startswith(("http://", "https://", "/")):
                         st.markdown(f"[Open Ticket Link]({t.url})")
 
                 st.markdown("---")
