@@ -197,6 +197,7 @@ def _cached_ticketing_service(config_fingerprint: str) -> TicketingService:
 
 def get_ticketing_service() -> TicketingService:
     fingerprint = "|".join([
+        "v2",
         "1" if os.environ.get("GITHUB_TOKEN", "").strip() else "0",
         os.environ.get("GITHUB_REPO_OWNER", "").strip(),
         os.environ.get("GITHUB_REPO_NAME", "").strip(),
@@ -1012,8 +1013,9 @@ with tab_tickets:
                     st.caption("No comments yet.")
                 else:
                     for c in t.comments:
+                        quoted_body = c.comment.replace("\n", "  \n> ")
                         st.markdown(
-                            f"> **{c.author}** · _{c.created_at[:19].replace('T', ' ')} UTC_  \n> {c.comment}"
+                            f"> **{c.author}** · _{c.created_at[:19].replace('T', ' ')} UTC_  \n> {quoted_body}"
                         )
 
                 # Inline Add Comment form
