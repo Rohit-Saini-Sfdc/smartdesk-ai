@@ -14,6 +14,12 @@ from urllib.parse import urlsplit
 import streamlit as st
 from dotenv import load_dotenv
 
+from src.access_control import (
+    check_session_budget,
+    get_access_control_status,
+    is_access_gate_enabled,
+    verify_access,
+)
 from src.agent import (
     FALLBACK_MODEL_PRESETS,
     PROVIDER_CATALOG,
@@ -280,6 +286,7 @@ def init_session_state() -> None:
     if "session_total_tokens" not in st.session_state:
         st.session_state.session_total_tokens = 0
         st.session_state.session_total_cost_usd = 0.0
+        st.session_state.session_query_count = 0
 
     if "agent" not in st.session_state:
         agent = SmartDeskAgent(
@@ -333,7 +340,12 @@ def init_session_state() -> None:
         st.session_state.queued_prompt = None
 
     if "sidebar_email" not in st.session_state:
-        st.session_state.sidebar_email = ""
+        st.session_state.sidebar_email = st.session_state.get("authenticated_email", "")
+        if st.session_state.sidebar_email:
+            st.session_state.agent.set_employee_email(
+                email=st.session_state.sidebar_email,
+                session_id=st.session_state.session_id,
+            )
 
 
 def append_agent_response(resp: SmartDeskResponse, user_query: str = "") -> None:
@@ -389,6 +401,35 @@ def handle_user_message(prompt_text: str) -> None:
     if not prompt_clean:
         return
     st.session_state.messages.append({"role": "user", "content": prompt_clean})
+
+    budget_ok, budget_reason = check_session_budget(
+        session_cost_usd=st.session_state.get("session_total_cost_usd", 0.0),
+        session_queries=st.session_state.get("session_query_count", 0),
+    )
+    if not budget_ok:
+        st.session_state.messages.append(
+            {
+                "role": "assistant",
+                "content": f"💰 **Session Usage Limit Reached**\n\n{budget_reason}",
+                "sources": [],
+                "tool_calls": [],
+                "confidence": None,
+                "latency_ms": 0.0,
+                "model_name": None,
+                "used_fallback_llm": False,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
+                "estimated_cost_usd": 0.0,
+                "created_ticket": None,
+                "escalation_needed": False,
+                "feedback_given": None,
+                "show_down_form": False,
+            }
+        )
+        return
+
+    st.session_state.session_query_count = st.session_state.get("session_query_count", 0) + 1
     agent: SmartDeskAgent = st.session_state.agent
     with st.spinner("SmartDesk AI is thinking..."):
         resp = agent.chat(
@@ -425,10 +466,66 @@ def render_priority_pill(priority: str) -> str:
     return f'<span class="status-pill {cls}">{priority}</span>'
 
 
+def render_access_gate_if_needed() -> None:
+    """
+    Portable access gate driven strictly by environment/platform secrets
+    (APP_ACCESS_CODE and/or ALLOWED_EMAILS). Runs BEFORE RAG/LLM/Ticketing init
+    so unauthenticated visitors incur zero API calls or token spend.
+    """
+    if not is_access_gate_enabled():
+        return
+    if st.session_state.get("access_granted", False):
+        return
+
+    ac_status = get_access_control_status()
+    st.markdown(
+        """
+        <div class="brand-header">
+            <h1>🔒 SmartDesk AI — Authorized Access Only</h1>
+            <p>NovaTech Solutions IT & HR Operations Agent · Please verify your credentials to continue.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    _, center_col, _ = st.columns([1.2, 2.0, 1.2])
+    with center_col:
+        with st.form("smartdesk_access_gate_form", clear_on_submit=False):
+            st.markdown("#### Sign In to SmartDesk AI")
+            email_val = ""
+            if ac_status["email_whitelist_enabled"]:
+                email_val = st.text_input(
+                    "Authorized Email",
+                    placeholder="you@company.com",
+                    help="Enter an email address whitelisted by the app administrator.",
+                )
+            code_val = ""
+            if ac_status["code_required"]:
+                code_val = st.text_input(
+                    "Access Code",
+                    type="password",
+                    placeholder="Enter access code",
+                    help="Provided by the app administrator via platform secrets.",
+                )
+            submitted = st.form_submit_button("🔓 Unlock SmartDesk AI", type="primary", use_container_width=True)
+            if submitted:
+                ok, err_msg = verify_access(access_code=code_val, email=email_val)
+                if ok:
+                    st.session_state.access_granted = True
+                    if email_val.strip():
+                        st.session_state.authenticated_email = email_val.strip().lower()
+                    st.rerun()
+                else:
+                    st.error(err_msg)
+        st.caption("Protected by portable secret-backed access control (zero hardcoded credentials).")
+    st.stop()
+
+
 # =============================================================================
 # Initialize Application
 # =============================================================================
 
+render_access_gate_if_needed()
 init_session_state()
 retriever = get_retriever()
 ticketing = get_ticketing_service()
@@ -545,6 +642,26 @@ with st.sidebar:
     st.markdown(f"- **Ticketing**: `{'GitHub + SQLite' if ticketing.is_github_active else 'Local SQLite'}`")
     st.markdown(f"- **GCP Cloud Trace**: {'🟢 Active' if gcp_trace_active else '⚪ Ready (GCP Deploy)'}")
     st.markdown(f"- **LangSmith**: {'🟢 Active' if langsmith_active else '⚪ Standby (optional)'}")
+    ac_status = get_access_control_status()
+    if ac_status["gate_enabled"]:
+        gate_parts = []
+        if ac_status["code_required"]:
+            gate_parts.append("Code")
+        if ac_status["email_whitelist_enabled"]:
+            gate_parts.append(f"{ac_status['email_whitelist_count']} Emails")
+        st.markdown(f"- **Access Gate**: 🔒 Active (`{' + '.join(gate_parts)}`)")
+    if ac_status["max_session_cost_usd"] is not None or ac_status["max_session_queries"] is not None:
+        cap_parts = []
+        if ac_status["max_session_cost_usd"] is not None:
+            cap_parts.append(f"${ac_status['max_session_cost_usd']:.2f}")
+        if ac_status["max_session_queries"] is not None:
+            cap_parts.append(f"{ac_status['max_session_queries']} queries")
+        st.markdown(f"- **Session Cap**: `{' / '.join(cap_parts)}`")
+    if ac_status["gate_enabled"]:
+        if st.button("🔒 Lock / Sign Out", use_container_width=True):
+            st.session_state.access_granted = False
+            st.session_state.authenticated_email = ""
+            st.rerun()
     st.caption("Configure LLM provider/model & live KB policies in **Tab 3**.")
 
 

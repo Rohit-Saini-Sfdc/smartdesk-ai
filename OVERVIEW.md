@@ -370,6 +370,7 @@ flowchart LR
     end
 ```
 
+- **Portable Access Control & FinOps Session Caps (`src/access_control.py`):** Optional secret-backed `APP_ACCESS_CODE` (constant-time `hmac.compare_digest`) + `ALLOWED_EMAILS` whitelist runs **before** RAG/LLM/Ticketing initialization (0 tokens spent by unauthenticated visitors), paired with optional `MAX_SESSION_COST_USD` / `MAX_SESSION_QUERIES` caps across any hosting platform.
 - **Pre-Validation Input Security Guardrail (`src/security.py`):** Runs in `< 1 ms` **before** any LLM/embedding call — blocks prompt injections, system-prompt extraction, HITL bypass (`user_confirmed=True`), jailbreaks (DAN/developer mode), secret exfiltration, SQL/XSS/shell payloads, and oversized inputs (> 4,000 chars); logs `smartdesk_security_block` JSON audit events (pairs with **GCP Model Armor** in prod).
 - **Zero Hardcoded Secrets:** `.env` gitignored locally; **Google Secret Manager** injects keys in GCP on both tiers.
 - **Least-Privilege IAM & Ingress:** Keyless **Workload Identity Federation (WIF)** for CI/CD; Cloud Run supports **IAP / Corporate SSO**; parameterized SQLite queries prevent SQL injection.
