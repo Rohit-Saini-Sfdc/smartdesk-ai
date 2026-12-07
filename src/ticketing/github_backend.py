@@ -260,7 +260,8 @@ class GitHubBackend:
                     continue  # skip pull requests
                 parsed = self._parse_issue(issue)
                 if parsed.employee_email.lower() == clean_email:
-                    parsed.comments = self._fetch_comments(issue["number"])
+                    if issue.get("comments", 0) > 0:
+                        parsed.comments = self._fetch_comments(issue["number"])
                     results.append(parsed)
             return results
         except Exception as e:
@@ -303,6 +304,8 @@ class GitHubBackend:
                 if "pull_request" in issue:
                     continue
                 parsed = self._parse_issue(issue)
+                if issue.get("comments", 0) > 0:
+                    parsed.comments = self._fetch_comments(issue["number"])
                 results.append(parsed)
             return results
         except Exception as e:

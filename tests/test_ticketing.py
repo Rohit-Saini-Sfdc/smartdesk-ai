@@ -228,3 +228,55 @@ def test_github_test_connection_retries_transient_502():
          patch("src.ticketing.github_backend.time.sleep"):
         assert backend.test_connection(max_retries=3) is True
         assert mock_get.call_count == 2
+
+
+def test_github_list_all_tickets_fetches_comments_when_present():
+    """Verify list_all_tickets populates comments for issues with comments > 0 without extra calls when 0."""
+    backend = GitHubBackend(token="tok", owner="owner", repo="repo")
+    issues_resp = MagicMock(
+        status_code=200,
+        json=lambda: [
+            {
+                "number": 1,
+                "title": "[IT Support] Flickering Laptop",
+                "body": '<!-- smartdesk_meta: {"employee_email": "jane@novatech.com", "category": "IT Support", "priority": "High"} -->\nScreen flickers',
+                "state": "open",
+                "labels": [],
+                "comments": 1,
+                "created_at": "2026-12-07T01:00:00Z",
+                "updated_at": "2026-12-07T01:05:00Z",
+                "html_url": "https://github.com/owner/repo/issues/1",
+            },
+            {
+                "number": 2,
+                "title": "[HR Policies] Sabbatical",
+                "body": '<!-- smartdesk_meta: {"employee_email": "alex@novatech.com", "category": "HR Policies", "priority": "Low"} -->\nSabbatical inquiry',
+                "state": "open",
+                "labels": [],
+                "comments": 0,
+                "created_at": "2026-12-07T01:00:00Z",
+                "updated_at": "2026-12-07T01:00:00Z",
+                "html_url": "https://github.com/owner/repo/issues/2",
+            },
+        ],
+    )
+    comments_resp = MagicMock(
+        status_code=200,
+        json=lambda: [
+            {
+                "user": {"login": "Rohit-Saini-Sfdc"},
+                "body": "Ordered replacement laptop.",
+                "created_at": "2026-12-07T01:10:00Z",
+            }
+        ],
+    )
+
+    with patch("src.ticketing.github_backend.requests.get", side_effect=[issues_resp, comments_resp]) as mock_get:
+        tickets = backend.list_all_tickets()
+
+    assert len(tickets) == 2
+    assert mock_get.call_count == 2  # 1 list call + 1 comments call (skipped issue #2 with 0 comments)
+    assert len(tickets[0].comments) == 1
+    assert tickets[0].comments[0].author == "Rohit-Saini-Sfdc"
+    assert "Ordered replacement laptop." in tickets[0].comments[0].comment
+    assert tickets[1].comments == []
