@@ -26,6 +26,7 @@ from src.agent import (
     parse_provider_and_model,
     resolve_model_string,
 )
+from src.faq_analytics import FAQAnalyticsStore
 from src.feedback import (
     FEEDBACK_ISSUE_CATEGORIES,
     FEEDBACK_STATUSES,
@@ -153,6 +154,11 @@ def get_ticketing_service() -> TicketingService:
 @st.cache_resource
 def get_feedback_store() -> FeedbackStore:
     return FeedbackStore()
+
+
+@st.cache_resource
+def get_faq_analytics() -> FAQAnalyticsStore:
+    return FAQAnalyticsStore()
 
 
 @st.cache_resource
@@ -289,6 +295,23 @@ def append_agent_response(resp: SmartDeskResponse, user_query: str = "") -> None
     st.session_state.session_total_cost_usd = round(
         st.session_state.get("session_total_cost_usd", 0.0) + resp.estimated_cost_usd, 6
     )
+
+    # Record verified, non-escalated, non-blocked RAG hit for Dynamic Trending FAQs (PII-safe doc_id grouping)
+    was_security_blocked = any(tc.get("name") == "input_security_guardrail" for tc in resp.tool_calls)
+    if (not was_security_blocked) and (not resp.escalation_needed) and resp.sources:
+        top_src = resp.sources[0]
+        top_doc_id = top_src.get("doc_id", "")
+        parent_doc = get_retriever().doc_store.get(top_doc_id) or {}
+        sample_qs = parent_doc.get("sample_questions") or []
+        canonical_q = sample_qs[0] if sample_qs else top_src.get("title", "")
+        get_faq_analytics().record_policy_hit(
+            session_id=resp.session_id,
+            doc_id=top_doc_id,
+            domain=top_src.get("domain", "General"),
+            title=top_src.get("title", top_doc_id),
+            canonical_question=canonical_q,
+        )
+
     st.session_state.messages.append(
         {
             "role": "assistant",
@@ -363,6 +386,7 @@ init_session_state()
 retriever = get_retriever()
 ticketing = get_ticketing_service()
 feedback_store = get_feedback_store()
+faq_analytics = get_faq_analytics()
 agent: SmartDeskAgent = st.session_state.agent
 kb_entries = load_kb_entries()
 deliberate_gaps = load_deliberate_gaps()
@@ -422,6 +446,26 @@ with st.sidebar:
         if st.button(label, use_container_width=True):
             st.session_state.queued_prompt = prompt_text
             st.rerun()
+
+    st.divider()
+
+    # Dynamic Trending FAQs (Rolling 30-Day Window, Grouped by Policy doc_id — PII-Safe)
+    st.markdown("#### 🔥 Trending FAQs (30d)")
+    trending_faqs = faq_analytics.get_trending_faqs(days=30, limit=4)
+    if not trending_faqs:
+        st.caption("Ask policy questions to see live trending FAQs appear here.")
+    else:
+        for faq in trending_faqs:
+            short_title = faq["title"] if len(faq["title"]) <= 28 else faq["title"][:25].rstrip() + "..."
+            btn_label = f"📘 {short_title} ({faq['hit_count']}×)"
+            if st.button(
+                btn_label,
+                key=f"trending_faq_{faq['doc_id']}",
+                help=f"[{faq['doc_id']} · {faq['domain']}] {faq['canonical_question']}",
+                use_container_width=True,
+            ):
+                st.session_state.queued_prompt = faq["canonical_question"]
+                st.rerun()
 
     st.divider()
 
@@ -909,6 +953,52 @@ with tab_kb:
                 ):
                     st.caption(f"Domain: {ch.domain} · Category: {ch.category} · Chunk ID: {ch.chunk_id}")
                     st.write(ch.text)
+
+    st.divider()
+
+    # Admin: Dynamic Trending FAQs Analytics (Rolling 30-Day Window)
+    faq_stats = faq_analytics.get_summary_stats(days=30)
+    faq_badge = (
+        f"({faq_stats['total_hits']} hits · {faq_stats['unique_policies']} policies)"
+        if faq_stats["total_hits"] > 0
+        else "(Ready — ask policy questions in Tab 1)"
+    )
+    with st.expander(f"🔥 Admin: Trending FAQs Analytics — Last 30 Days {faq_badge}", expanded=False):
+        st.caption(
+            "Automatically clusters differently phrased questions by their #1 matched Knowledge Base policy (`doc_id`), "
+            "counted once per session over a rolling 30-day window. Displays PII-safe canonical questions only."
+        )
+        fq1, fq2, fq3 = st.columns(3)
+        fq1.metric("30-Day FAQ Hits", faq_stats["total_hits"])
+        fq2.metric("Unique Policies Asked", faq_stats["unique_policies"])
+        fq3.metric("Unique Sessions", faq_stats["unique_sessions"])
+
+        top_faqs_table = faq_analytics.get_trending_faqs(days=30, limit=15)
+        if not top_faqs_table:
+            st.info("No policy hits recorded in the last 30 days yet. Ask any policy question in Tab 1 to populate Trending FAQs.")
+        else:
+            st.dataframe(
+                [
+                    {
+                        "Policy ID": row["doc_id"],
+                        "Domain": row["domain"],
+                        "Policy Title": row["title"],
+                        "Canonical Question (Shown in Sidebar)": row["canonical_question"],
+                        "30d Hits": row["hit_count"],
+                        "Last Asked (UTC)": row["last_asked"][:19].replace("T", " "),
+                    }
+                    for row in top_faqs_table
+                ],
+                use_container_width=True,
+                hide_index=True,
+            )
+            st.download_button(
+                "📥 Download Trending FAQs Report (CSV)",
+                data=faq_analytics.export_csv(days=30),
+                file_name="smartdesk_trending_faqs_30d.csv",
+                mime="text/csv",
+                key="dl_trending_faqs_csv",
+            )
 
     st.divider()
 

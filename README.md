@@ -120,6 +120,7 @@ smartdesk-ai/
 │   ├── observability.py                # Unified GCP Cloud Trace (OTel), JSON Cloud Logging & LangSmith
 │   ├── security.py                     # Pre-validation Input Security Guardrail (prompt injection, jailbreak, SQL/XSS)
 │   ├── feedback.py                     # Closed-loop 👍/👎 FeedbackStore (SQLite, triage, CSV & regression eval JSON)
+│   ├── faq_analytics.py                # Dynamic 30-day Trending FAQs store (PII-safe doc_id grouping, 1x/session)
 │   ├── rag/
 │   │   ├── __init__.py
 │   │   ├── indexer.py                  # Dual-chunking + incremental upsert_document(), ChromaDB & BM25

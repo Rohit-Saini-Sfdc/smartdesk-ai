@@ -26,7 +26,7 @@ SmartDesk AI sits between employees and IT/HR teams to deflect repetitive questi
 | **Gap Escalation Recall** | 18 deliberate gap queries | **100.0%** (18/18) |
 | **Faithfulness & Answer Relevancy** | 16-query GPT-4o LLM-as-a-Judge | **1.000** / **1.000** |
 | **Citation Accuracy & Zero Hallucination** | 16-query GPT-4o LLM-as-a-Judge | **100.0%** |
-| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, security, UI) | **100.0%** · **45/45 passing** |
+| **HITL Restraint & Automated Tests** | Pytest (unit, live, failover, security, FAQ, UI) | **100.0%** · **47/47 passing** |
 
 ---
 
@@ -395,6 +395,7 @@ flowchart TD
 | **Prompt Replay (Optional)** | **LangSmith** (`@traceable`) | Multi-turn chain replay when `LANGSMITH_TRACING=true`. |
 | **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 118-query retrieval stats, 16-query LLM Judge stats, 43 automated tests. |
 | **Self-Improvement Feedback Loop** | Tab 1 **👍 / 👎** + `src/feedback.py` (`feedback.db`) + Tab 3 Triage | Captures user rating, issue category, note, query, AI answer, model, RAG confidence & sources; exports **CSV reports** and **JSON regression eval candidates** + emits Cloud Logging telemetry. |
+| **Dynamic Trending FAQs (30d)** | `src/faq_analytics.py` (`analytics.db`) + Sidebar + Tab 3 Analytics | Groups differently phrased questions by #1 matched `doc_id` (1×/session, rolling 30d, excludes blocks/escalations) and displays PII-safe canonical questions with frequency badges (`3×`) + CSV export. |
 
 ---
 
