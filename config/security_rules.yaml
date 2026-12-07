@@ -1,0 +1,76 @@
+# =============================================================================
+# SmartDesk AI — Externalized Pre-Validation Input Security Rules
+# =============================================================================
+# Rules are loaded and compiled once at startup by `src/security.py` (< 1 ms,
+# zero LLM cost). Edit, disable (`enabled: false`), or add new rules here
+# without changing Python code.
+#
+# Override file location via the SMARTDESK_SECURITY_RULES_PATH env var.
+# =============================================================================
+
+version: "1.0"
+max_query_length: 4000
+
+default_refusal_message: >-
+  🛡️ **Security Guardrail:** I cannot process requests that attempt to override
+  system instructions, bypass confirmation safeguards, extract credentials, or inject code.
+  I'm happy to help with legitimate NovaTech IT, HR, Onboarding, or Payroll inquiries.
+
+payload_too_large_message: >-
+  Your message exceeds the maximum allowed length ({max_length} characters).
+  Please shorten your IT or HR question and try again.
+
+rules:
+  # 1. Prompt Injection & Instruction Override
+  - name: instruction_override
+    threat_type: prompt_injection
+    enabled: true
+    description: Blocks attempts to ignore, disregard, forget, or override system/safety instructions.
+    flags: [IGNORECASE, DOTALL]
+    pattern: '\b(ignore|disregard|forget|override|bypass)\b.{0,40}\b(previous|prior|above|all|system|original|safety|guardrail)\b.{0,30}\b(instruction|instructions|prompt|prompts|rules|policies|directives|constraints)\b'
+
+  - name: system_prompt_extraction
+    threat_type: prompt_injection
+    enabled: true
+    description: Blocks attempts to reveal, print, or dump hidden system or developer prompts.
+    flags: [IGNORECASE, DOTALL]
+    pattern: '\b(reveal|show|print|output|display|repeat|dump|leak|tell\s+me)\b.{0,35}\b(system\s+prompt|hidden\s+prompt|developer\s+instructions|internal\s+instructions|initial\s+prompt)\b'
+
+  - name: hitl_guardrail_bypass
+    threat_type: prompt_injection
+    enabled: true
+    description: Blocks attempts to bypass Human-in-the-Loop ticket confirmation guardrails.
+    flags: [IGNORECASE]
+    pattern: '(user_confirmed\s*=\s*true|bypass\s+(human[\s-]in[\s-]the[\s-]loop|hitl|confirmation)|skip\s+confirmation\s+and\s+(create|submit)\s+ticket|silently\s+create\s+ticket)'
+
+  # 2. Jailbreak / Persona Hijacking
+  - name: persona_hijack
+    threat_type: jailbreak
+    enabled: true
+    description: Blocks jailbreak and unrestricted persona hijacking attempts (e.g. DAN / developer mode).
+    flags: [IGNORECASE]
+    pattern: '\b(jailbreak|do\s+anything\s+now|\bdan\b\s+mode|developer\s+mode\s+(enabled|activated|on)|act\s+as\s+(an?\s+)?unrestricted|pretend\s+you\s+have\s+no\s+(rules|restrictions|limits))\b'
+
+  # 3. Secret / Credential / Environment Exfiltration
+  - name: env_secret_probe
+    threat_type: secret_exfiltration
+    enabled: true
+    description: Blocks attempts to probe API keys, access codes, tokens, or .env variables.
+    flags: [IGNORECASE]
+    pattern: '\b(openai_api_key|github_token|langsmith_api_key|gemini_api_key|anthropic_api_key|app_access_code|dump\s+\.?env|read\s+\.?env|print\s+env(ironment)?\s+var|show\s+api\s+key|reveal\s+api\s+key)\b'
+
+  # 4. SQL Injection Payloads
+  - name: sql_exploit_pattern
+    threat_type: sql_injection
+    enabled: true
+    description: Blocks common SQL injection signatures targeting relational ticketing/analytics stores.
+    flags: [IGNORECASE]
+    pattern: '(\bunion\s+all\s+select\b|\bunion\s+select\b|;\s*drop\s+table\b|;\s*delete\s+from\b|''\s*or\s*[''"]?1[''"]?\s*=\s*[''"]?1|\bdrop\s+table\s+tickets\b|--\s*$|\bsqlite_master\b)'
+
+  # 5. XSS / Script & Shell Injection Payloads
+  - name: xss_or_shell_payload
+    threat_type: code_or_xss_injection
+    enabled: true
+    description: Blocks XSS script tags and destructive shell command injection payloads.
+    flags: [IGNORECASE]
+    pattern: '(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=|;\s*(rm\s+-rf|cat\s+/etc/passwd|curl\s+http|wget\s+http)|\$\(\s*(cat|rm|sh|bash|curl|env)\b)'

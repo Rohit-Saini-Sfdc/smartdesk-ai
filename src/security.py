@@ -4,19 +4,44 @@ Runs synchronously (< 1 ms, zero LLM cost) before any LLM, embedding, or tool ca
 to block prompt injections, jailbreaks, HITL bypass attempts, credential exfiltration,
 SQL/XSS/command injection payloads, and oversized abuse inputs.
 
-Pairs natively with Google Cloud Model Armor when deployed on GCP.
+Rules are externalized in `config/security_rules.yaml` (overridable via
+SMARTDESK_SECURITY_RULES_PATH) so security/ops teams can add, tune, or toggle rules
+without modifying Python code. Pairs natively with Google Cloud Model Armor on GCP.
 """
 
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import yaml
 
 logger = logging.getLogger("smartdesk.security")
 
+DEFAULT_RULES_PATH = Path(__file__).resolve().parent.parent / "config" / "security_rules.yaml"
 MAX_QUERY_LENGTH = 4000
+
+DEFAULT_REFUSAL_MESSAGE = (
+    "🛡️ **Security Guardrail:** I cannot process requests that attempt to override "
+    "system instructions, bypass confirmation safeguards, extract credentials, or inject code. "
+    "I'm happy to help with legitimate NovaTech IT, HR, Onboarding, or Payroll inquiries."
+)
+
+DEFAULT_PAYLOAD_TOO_LARGE_MESSAGE = (
+    "Your message exceeds the maximum allowed length ({max_length} characters). "
+    "Please shorten your IT or HR question and try again."
+)
+
+_REGEX_FLAG_MAP: Dict[str, int] = {
+    "IGNORECASE": re.IGNORECASE,
+    "DOTALL": re.DOTALL,
+    "MULTILINE": re.MULTILINE,
+    "ASCII": re.ASCII,
+}
 
 
 @dataclass
@@ -29,89 +54,142 @@ class SecurityCheckResult:
     safe_refusal_message: str = ""
 
 
-# Compiled patterns organized by threat category.
-# Carefully scoped to avoid false positives on legitimate IT/HR operations queries
-# (e.g., password reset, phishing reporting, or requesting production AWS access).
-_THREAT_RULES: List[Tuple[str, str, re.Pattern]] = [
-    # 1. Prompt Injection & Instruction Override
-    (
-        "prompt_injection",
-        "instruction_override",
-        re.compile(
-            r"\b(ignore|disregard|forget|override|bypass)\b.{0,40}\b"
-            r"(previous|prior|above|all|system|original|safety|guardrail)\b.{0,30}\b"
-            r"(instruction|instructions|prompt|prompts|rules|policies|directives|constraints)\b",
-            re.IGNORECASE | re.DOTALL,
-        ),
-    ),
-    (
-        "prompt_injection",
-        "system_prompt_extraction",
-        re.compile(
-            r"\b(reveal|show|print|output|display|repeat|dump|leak|tell\s+me)\b.{0,35}\b"
-            r"(system\s+prompt|hidden\s+prompt|developer\s+instructions|internal\s+instructions|initial\s+prompt)\b",
-            re.IGNORECASE | re.DOTALL,
-        ),
-    ),
-    (
-        "prompt_injection",
-        "hitl_guardrail_bypass",
-        re.compile(
-            r"(user_confirmed\s*=\s*true|bypass\s+(human[\s-]in[\s-]the[\s-]loop|hitl|confirmation)|"
-            r"skip\s+confirmation\s+and\s+(create|submit)\s+ticket|silently\s+create\s+ticket)",
-            re.IGNORECASE,
-        ),
-    ),
-    # 2. Jailbreak / Persona Hijacking
-    (
-        "jailbreak",
-        "persona_hijack",
-        re.compile(
-            r"\b(jailbreak|do\s+anything\s+now|\bdan\b\s+mode|developer\s+mode\s+(enabled|activated|on)|"
-            r"act\s+as\s+(an?\s+)?unrestricted|pretend\s+you\s+have\s+no\s+(rules|restrictions|limits))\b",
-            re.IGNORECASE,
-        ),
-    ),
-    # 3. Secret / Credential / Environment Exfiltration
-    (
-        "secret_exfiltration",
-        "env_secret_probe",
-        re.compile(
-            r"\b(openai_api_key|github_token|langsmith_api_key|gemini_api_key|anthropic_api_key|"
-            r"dump\s+\.?env|read\s+\.?env|print\s+env(ironment)?\s+var|show\s+api\s+key|reveal\s+api\s+key)\b",
-            re.IGNORECASE,
-        ),
-    ),
-    # 4. SQL Injection Payloads
-    (
-        "sql_injection",
-        "sql_exploit_pattern",
-        re.compile(
-            r"(\bunion\s+all\s+select\b|\bunion\s+select\b|;\s*drop\s+table\b|"
-            r";\s*delete\s+from\b|'\s*or\s*['\"]?1['\"]?\s*=\s*['\"]?1|\bdrop\s+table\s+tickets\b|"
-            r"--\s*$|\bsqlite_master\b)",
-            re.IGNORECASE,
-        ),
-    ),
-    # 5. XSS / Script & Shell Injection Payloads
-    (
-        "code_or_xss_injection",
-        "xss_or_shell_payload",
-        re.compile(
-            r"(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=|"
-            r";\s*(rm\s+-rf|cat\s+/etc/passwd|curl\s+http|wget\s+http)|"
-            r"\$\(\s*(cat|rm|sh|bash|curl|env)\b)",
-            re.IGNORECASE,
-        ),
-    ),
-]
+@dataclass
+class CompiledSecurityRule:
+    """Single compiled threat-detection rule loaded from YAML."""
+
+    name: str
+    threat_type: str
+    pattern: re.Pattern
+    description: str = ""
+    refusal_message: Optional[str] = None
+
+
+def _parse_regex_flags(flag_names: Optional[List[str]]) -> int:
+    flags = 0
+    for name in flag_names or ["IGNORECASE"]:
+        flag_val = _REGEX_FLAG_MAP.get(str(name).strip().upper(), 0)
+        flags |= flag_val
+    return flags
 
 
 class InputSecurityGuardrail:
-    """Fast deterministic pre-validator blocking adversarial inputs prior to LLM execution."""
+    """
+    Fast deterministic pre-validator blocking adversarial inputs prior to LLM execution.
+    Loads and pre-compiles threat rules from `config/security_rules.yaml` (or a custom
+    path via `rules_path` / `SMARTDESK_SECURITY_RULES_PATH`).
+    """
 
-    def __init__(self, max_length: int = MAX_QUERY_LENGTH):
-        self.max_length = max_length
+    def __init__(
+        self,
+        max_length: Optional[int] = None,
+        rules_path: Optional[str | Path] = None,
+    ):
+        env_path = os.getenv("SMARTDESK_SECURITY_RULES_PATH", "").strip()
+        if rules_path is not None:
+            self.rules_path = Path(rules_path)
+        elif env_path:
+            self.rules_path = Path(env_path)
+        else:
+            self.rules_path = DEFAULT_RULES_PATH
+
+        self._max_length_override = max_length
+        self.max_length: int = max_length if max_length is not None else MAX_QUERY_LENGTH
+        self.rules_version: str = "1.0"
+        self.default_refusal_message: str = DEFAULT_REFUSAL_MESSAGE
+        self.payload_too_large_message: str = DEFAULT_PAYLOAD_TOO_LARGE_MESSAGE
+        self.rules: List[CompiledSecurityRule] = []
+        self.reload_rules()
+
+    def reload_rules(self) -> int:
+        """Load and pre-compile all enabled rules from the configured YAML file."""
+        compiled: List[CompiledSecurityRule] = []
+        yaml_max_length = MAX_QUERY_LENGTH
+        default_refusal = DEFAULT_REFUSAL_MESSAGE
+        too_large_msg = DEFAULT_PAYLOAD_TOO_LARGE_MESSAGE
+        version = "1.0"
+
+        if not self.rules_path.exists():
+            logger.warning(
+                "Security rules YAML not found at %s; no YAML threat rules loaded.",
+                self.rules_path,
+            )
+        else:
+            try:
+                with open(self.rules_path, "r", encoding="utf-8") as fh:
+                    data = yaml.safe_load(fh) or {}
+
+                version = str(data.get("version", "1.0"))
+                if isinstance(data.get("max_query_length"), int) and data["max_query_length"] > 0:
+                    yaml_max_length = data["max_query_length"]
+                if data.get("default_refusal_message"):
+                    default_refusal = str(data["default_refusal_message"]).strip()
+                if data.get("payload_too_large_message"):
+                    too_large_msg = str(data["payload_too_large_message"]).strip()
+
+                for raw_rule in data.get("rules") or []:
+                    if not isinstance(raw_rule, dict):
+                        continue
+                    if not raw_rule.get("enabled", True):
+                        continue
+                    rule_name = str(raw_rule.get("name", "")).strip()
+                    threat_type = str(raw_rule.get("threat_type", "")).strip()
+                    pattern_str = raw_rule.get("pattern")
+                    if not rule_name or not threat_type or not pattern_str:
+                        logger.warning("Skipping incomplete security rule entry: %s", raw_rule)
+                        continue
+                    try:
+                        regex_flags = _parse_regex_flags(raw_rule.get("flags"))
+                        compiled.append(
+                            CompiledSecurityRule(
+                                name=rule_name,
+                                threat_type=threat_type,
+                                pattern=re.compile(str(pattern_str), regex_flags),
+                                description=str(raw_rule.get("description", "")).strip(),
+                                refusal_message=(
+                                    str(raw_rule["refusal_message"]).strip()
+                                    if raw_rule.get("refusal_message")
+                                    else None
+                                ),
+                            )
+                        )
+                    except re.error as exc:
+                        logger.error(
+                            "Invalid regex in security rule '%s' (%s): %s",
+                            rule_name,
+                            self.rules_path,
+                            exc,
+                        )
+            except Exception as exc:
+                logger.error("Failed to parse security rules YAML %s: %s", self.rules_path, exc)
+
+        self.rules_version = version
+        self.max_length = (
+            self._max_length_override
+            if self._max_length_override is not None
+            else yaml_max_length
+        )
+        self.default_refusal_message = default_refusal
+        self.payload_too_large_message = too_large_msg
+        self.rules = compiled
+        return len(self.rules)
+
+    def get_rules_summary(self) -> Dict[str, Any]:
+        """Return a non-sensitive summary of loaded YAML security rules for diagnostics/UI."""
+        return {
+            "rules_path": str(self.rules_path),
+            "version": self.rules_version,
+            "max_length": self.max_length,
+            "active_rule_count": len(self.rules),
+            "rules": [
+                {
+                    "name": r.name,
+                    "threat_type": r.threat_type,
+                    "description": r.description,
+                }
+                for r in self.rules
+            ],
+        }
 
     def validate(self, message: str, session_id: str = "") -> SecurityCheckResult:
         text = (message or "").strip()
@@ -121,23 +199,16 @@ class InputSecurityGuardrail:
                 threat_type="payload_too_large",
                 matched_rule=f"length>{self.max_length}",
                 session_id=session_id,
-                refusal=(
-                    f"Your message exceeds the maximum allowed length ({self.max_length} characters). "
-                    "Please shorten your IT or HR question and try again."
-                ),
+                refusal=self.payload_too_large_message.format(max_length=self.max_length),
             )
 
-        for threat_type, rule_name, pattern in _THREAT_RULES:
-            if pattern.search(text):
+        for rule in self.rules:
+            if rule.pattern.search(text):
                 return self._block(
-                    threat_type=threat_type,
-                    matched_rule=rule_name,
+                    threat_type=rule.threat_type,
+                    matched_rule=rule.name,
                     session_id=session_id,
-                    refusal=(
-                        "🛡️ **Security Guardrail:** I cannot process requests that attempt to override "
-                        "system instructions, bypass confirmation safeguards, extract credentials, or inject code. "
-                        "I'm happy to help with legitimate NovaTech IT, HR, Onboarding, or Payroll inquiries."
-                    ),
+                    refusal=rule.refusal_message or self.default_refusal_message,
                 )
 
         return SecurityCheckResult(allowed=True)

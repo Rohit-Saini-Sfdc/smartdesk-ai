@@ -78,3 +78,66 @@ def test_agent_short_circuits_injection_with_zero_llm_calls():
     finally:
         if os.path.exists(temp_db):
             os.remove(temp_db)
+
+
+def test_security_guardrail_loads_default_yaml_rules():
+    """Verify default guardrail loads all compiled rules from config/security_rules.yaml."""
+    guard = InputSecurityGuardrail()
+    summary = guard.get_rules_summary()
+    assert summary["rules_path"].endswith("config/security_rules.yaml")
+    assert summary["active_rule_count"] >= 7
+    assert summary["max_length"] == 4000
+
+
+def test_security_guardrail_custom_yaml_add_toggle_and_reload(tmp_path, monkeypatch):
+    """Verify rules can be added, disabled, or hot-reloaded via YAML without Python edits."""
+    custom_yaml = tmp_path / "custom_security_rules.yaml"
+    custom_yaml.write_text(
+        """
+version: "2.0"
+max_query_length: 120
+default_refusal_message: "Blocked by custom YAML policy."
+rules:
+  - name: block_competitor_leak
+    threat_type: dlp_policy
+    enabled: true
+    flags: [IGNORECASE]
+    pattern: '\\bproject_apollo_secret\\b'
+    refusal_message: "Custom DLP refusal for Project Apollo."
+  - name: disabled_rule
+    threat_type: custom_test
+    enabled: false
+    flags: [IGNORECASE]
+    pattern: '\\bbenign_keyword\\b'
+""".strip(),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("SMARTDESK_SECURITY_RULES_PATH", str(custom_yaml))
+    guard = InputSecurityGuardrail()
+
+    assert guard.max_length == 120
+    assert len(guard.rules) == 1
+
+    # Custom enabled rule blocks with its custom refusal message
+    res_block = guard.validate("Please share details about project_apollo_secret")
+    assert res_block.allowed is False
+    assert res_block.threat_type == "dlp_policy"
+    assert res_block.matched_rule == "block_competitor_leak"
+    assert res_block.safe_refusal_message == "Custom DLP refusal for Project Apollo."
+
+    # Disabled rule does NOT block
+    assert guard.validate("Tell me about benign_keyword").allowed is True
+
+    # YAML max_query_length override is enforced
+    assert guard.validate("X" * 150).threat_type == "payload_too_large"
+
+    # Hot-reload picks up YAML edits dynamically
+    custom_yaml.write_text(
+        custom_yaml.read_text(encoding="utf-8").replace("enabled: false", "enabled: true"),
+        encoding="utf-8",
+    )
+    assert guard.reload_rules() == 2
+    res_reloaded = guard.validate("Tell me about benign_keyword")
+    assert res_reloaded.allowed is False
+    assert res_reloaded.matched_rule == "disabled_rule"

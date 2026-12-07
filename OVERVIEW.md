@@ -27,7 +27,7 @@ SmartDesk AI sits between employees and IT/HR teams to deflect repetitive questi
 | **Gap Escalation Recall** | 18 deliberate gap queries | **100.0%** (18/18) |
 | **Faithfulness & Answer Relevancy** | 16-query GPT-4o LLM-as-a-Judge | **1.000** / **1.000** |
 | **Citation Accuracy & Zero Hallucination** | 16-query GPT-4o LLM-as-a-Judge | **100.0%** |
-| **HITL Restraint & Automated Tests** | Pytest (access, ticketing, agent, E2E, security, FAQ, UI) | **100.0%** · **56/56 passing** |
+| **HITL Restraint & Automated Tests** | Pytest (access, ticketing, agent, E2E, security, FAQ, UI) | **100.0%** · **58/58 passing** |
 
 ---
 
@@ -371,7 +371,7 @@ flowchart LR
 ```
 
 - **Portable Access Control & FinOps Session Caps (`src/access_control.py`):** Optional secret-backed `APP_ACCESS_CODE` (constant-time `hmac.compare_digest`) + `ALLOWED_EMAILS` whitelist runs **before** RAG/LLM/Ticketing initialization (0 tokens spent by unauthenticated visitors), paired with optional `MAX_SESSION_COST_USD` / `MAX_SESSION_QUERIES` caps across any hosting platform.
-- **Pre-Validation Input Security Guardrail (`src/security.py`):** Runs in `< 1 ms` **before** any LLM/embedding call — blocks prompt injections, system-prompt extraction, HITL bypass (`user_confirmed=True`), jailbreaks (DAN/developer mode), secret exfiltration, SQL/XSS/shell payloads, and oversized inputs (> 4,000 chars); logs `smartdesk_security_block` JSON audit events (pairs with **GCP Model Armor** in prod).
+- **Pre-Validation Input Security Guardrail (`src/security.py` + `config/security_rules.yaml`):** Loads & pre-compiles externalized YAML threat rules (`SMARTDESK_SECURITY_RULES_PATH` overridable, `reload_rules()` supported) and runs in `< 1 ms` **before** any LLM/embedding call — blocking prompt injections, system-prompt extraction, HITL bypass (`user_confirmed=True`), jailbreaks (DAN/developer mode), secret exfiltration, SQL/XSS/shell payloads, and oversized inputs (> 4,000 chars); logs `smartdesk_security_block` JSON audit events (pairs with **GCP Model Armor** in prod).
 - **Zero Hardcoded Secrets:** `.env` gitignored locally; **Google Secret Manager** injects keys in GCP on both tiers.
 - **Least-Privilege IAM & Ingress:** Keyless **Workload Identity Federation (WIF)** for CI/CD; Cloud Run supports **IAP / Corporate SSO**; parameterized SQLite queries prevent SQL injection.
 - **Defense-in-Depth AI Safety:** Prompt rules + Python `user_confirmed=True` guardrail + regex/enum validation + LLM exponential-backoff retry/fallback.
@@ -394,7 +394,7 @@ flowchart TD
     subgraph EvalCI ["Automated Quality Gates"]
         RetEval["eval_retrieval.py (118q)"] --> RetJSON["retrieval_eval_report.json"]
         GenEval["eval_generation.py (16q Judge)"] --> GenJSON["generation_eval_report.json"]
-        Pytest["pytest -v (56 Tests)"]
+        Pytest["pytest -v (58 Tests)"]
     end
 
     RetJSON & GenJSON --> Tab3["Streamlit Tab 3: Live Scorecards"]
@@ -405,7 +405,7 @@ flowchart TD
 | **Distributed Tracing** | **GCP Cloud Trace** (native ADK OTel) | Turn waterfall, GPT-4o latency, token usage, and every tool span. |
 | **Structured Logs & Alerts** | **GCP Cloud Logging** + **Monitoring** | JSON per turn (`session_id`, `tools`, `confidence`, `escalation`, `latency_ms`) + P95 alerts. |
 | **Prompt Replay (Live)** | **LangSmith** (`@traceable`) | Live multi-turn chain replay in project `smartdesk-ai` when `LANGSMITH_TRACING=true`. |
-| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 118-query retrieval stats, 16-query LLM Judge stats, 56 automated tests. |
+| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 118-query retrieval stats, 16-query LLM Judge stats, 58 automated tests. |
 | **Self-Improvement Feedback Loop** | Tab 1 **👍 / 👎** + `src/feedback.py` (`feedback.db`) + Tab 3 Triage | Captures user rating, issue category, note, query, AI answer, model, RAG confidence & sources; exports **CSV reports** and **JSON regression eval candidates** + emits Cloud Logging telemetry. |
 | **Dynamic Trending FAQs (30d)** | `src/faq_analytics.py` (`analytics.db`) + Sidebar + Tab 3 Analytics | Groups differently phrased questions by #1 matched `doc_id` (1×/session, rolling 30d, excludes blocks/escalations) and displays PII-safe canonical questions with frequency badges (`3×`) + CSV export. |
 

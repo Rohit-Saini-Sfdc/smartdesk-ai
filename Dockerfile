@@ -18,8 +18,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Copy application source, knowledge base, and Streamlit config
+# Copy application source, security config, knowledge base, and Streamlit config
 COPY .streamlit/ ./.streamlit/
+COPY config/ ./config/
 COPY data/ ./data/
 COPY scripts/ ./scripts/
 COPY src/ ./src/

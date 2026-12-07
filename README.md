@@ -38,8 +38,8 @@ Capabilities engineered beyond the initial PRD to meet production security, FinO
 1. **Portable App Lock & Session FinOps Caps (`src/access_control.py`)**:
    - Optional secret-backed access gate (`APP_ACCESS_CODE` via constant-time `hmac.compare_digest` + optional `ALLOWED_EMAILS` whitelist) that runs **before** RAG, LLM, or Ticketing initialization (**\$0 spent** by unauthenticated visitors), with a sidebar **🔒 Lock / Sign Out** control.
    - Optional per-session FinOps caps (`MAX_SESSION_COST_USD` / `MAX_SESSION_QUERIES`) to prevent runaway API spend on shared cloud demos.
-2. **Pre-Validation Input Security Guardrail (`src/security.py`) & Strict Off-Topic Deflection**:
-   - `< 1 ms`, **zero-LLM-cost** Python pre-validator blocking prompt injections, system-prompt extraction, HITL bypass (`user_confirmed=True`), jailbreaks, secret exfiltration, SQL/XSS/shell payloads, and >4,000-char inputs with structured JSON `smartdesk_security_block` audit logs.
+2. **Pre-Validation Input Security Guardrail (`src/security.py` + `config/security_rules.yaml`) & Strict Off-Topic Deflection**:
+   - `< 1 ms`, **zero-LLM-cost** Python pre-validator powered by externalized YAML rules (`config/security_rules.yaml`, overridable via `SMARTDESK_SECURITY_RULES_PATH`, with `enabled` toggles & `reload_rules()`) blocking prompt injections, system-prompt extraction, HITL bypass (`user_confirmed=True`), jailbreaks, secret exfiltration, SQL/XSS/shell payloads, and >4,000-char inputs with structured JSON `smartdesk_security_block` audit logs.
    - Strict IT/HR domain-scope boundary that politely declines unrelated trivia (e.g., pop culture or general knowledge) without answering from LLM world knowledge or opening unnecessary tickets.
 3. **Admin Runtime LLM Hot-Swap & Automatic Secondary LLM Failover (`src/agent/config.py`, `src/agent/agent.py`)**:
    - Live **Tab 3** Admin configurator to switch across OpenAI, Google Gemini, Anthropic Claude, Vertex AI, Ollama, or custom LiteLLM endpoints with **`🌐 All Users (App-Wide)`** vs. **`👤 My Session Only`** scope without losing conversation history.
@@ -57,7 +57,7 @@ Capabilities engineered beyond the initial PRD to meet production security, FinO
 9. **Multi-Platform Cloud Deployment & OpenTelemetry GCP Observability (`deploy/`, `Dockerfile`)**:
    - Live **Streamlit Community Cloud** deployment (`st.secrets` auto-sync + cold-boot auto-indexing), portable Docker/Compose images, **Vertex AI Agent Engine + Cloud Run** Enterprise Split deployment scripts (Secret Manager wired), and native OpenTelemetry → **GCP Cloud Trace** & structured JSON **Cloud Logging**.
 10. **Expanded Verification & Guiding Principles Charter**:
-    - 7 formalized engineering principles (`Guiding principals/GUIDING_PRINCIPLES.md`) backed by **56 automated pytest tests** covering access control, ticketing, ADK tools, failover, FinOps cost math, adversarial security, off-topic refusal, Trending FAQs, feedback triage, live re-indexing, and headless Streamlit `AppTest` UI.
+    - 7 formalized engineering principles (`Guiding principals/GUIDING_PRINCIPLES.md`) backed by **58 automated pytest tests** covering access control, ticketing, ADK tools, failover, FinOps cost math, YAML-backed adversarial security, off-topic refusal, Trending FAQs, feedback triage, live re-indexing, and headless Streamlit `AppTest` UI.
 
 ---
 
@@ -110,7 +110,7 @@ flowchart TD
 | **Step 3** | Dual-Backend Ticketing Adapter | ✅ Complete | GitHub Issues REST API (502 retry + live cloud persistence) + host-aware SQLite failover · **9/9** tests passing |
 | **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | Provider-agnostic LiteLLM · 5 tools + HITL/security/off-topic guardrails + secondary LLM failover + FinOps cost · **15/15** tests passing |
 | **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + HITL + 👍/👎 Feedback + 30d Trending FAQs, Ticket Dashboard (`?tab=tickets`), Admin LLM Hot-Swap & Live KB Re-Index, Portable Access Gate · **8/8** UI & access tests |
-| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **56/56** pytest passing |
+| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **58/58** pytest passing |
 | **Step 7** | Cloud Deployment & Security | ✅ Live on Streamlit Cloud | Live at [smartdesk-ai-novatech.streamlit.app](https://smartdesk-ai-novatech.streamlit.app/) (GitHub Issues + LangSmith + Access Gate) + GCP Vertex AI Agent Engine & Cloud Run scripts ready |
 
 ---
@@ -133,6 +133,8 @@ smartdesk-ai/
 ├── pytest.ini                          # Pytest path & discovery configuration
 ├── .streamlit/
 │   └── config.toml                     # Enterprise light-slate UI theme
+├── config/
+│   └── security_rules.yaml             # Externalized pre-validation security rules (patterns, toggles, max length)
 ├── deploy/
 │   ├── vertex_agent_app.py             # Vertex AI Agent Engine AdkApp wrapper (GCP Cloud Trace enabled)
 │   ├── deploy_vertex_agent.py          # Vertex AI Agent Engine deployment script (Secret Manager wired)
@@ -177,7 +179,7 @@ smartdesk-ai/
     ├── test_agent.py                   # 15 tool/HITL/secondary-failover/cost-math/off-topic/live multi-turn tests
     ├── test_e2e_integration.py         # 6 offline failover, observability, live re-index, feedback & cross-flow tests
     ├── test_faq_analytics.py           # 2 dynamic 30-day Trending FAQs dedup & rolling window tests
-    ├── test_security.py                # 16 prompt injection, jailbreak, SQL/XSS & zero-LLM-call security tests
+    ├── test_security.py                # 18 YAML-backed prompt injection, jailbreak, SQL/XSS & hot-reload security tests
     └── test_ui.py                      # 2 headless Streamlit AppTest UI verification tests
 ```
 
@@ -238,7 +240,7 @@ MAX_SESSION_QUERIES=20
 
 ### 5. Run Automated Tests & Benchmarks
 ```bash
-# Run full 56-test automated suite (Access Control + Ticketing + Google ADK Agent + E2E + Security + FAQ + UI)
+# Run full 58-test automated suite (Access Control + Ticketing + Google ADK Agent + E2E + Security + FAQ + UI)
 .venv/bin/pytest -v
 
 # Run 118-query Hybrid RAG quantitative retrieval benchmark
