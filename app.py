@@ -585,11 +585,13 @@ tab_chat, tab_tickets, tab_kb = st.tabs(
 # =============================================================================
 
 with tab_chat:
-    # Process any queued quick-demo prompt first
+    # Process any queued quick-demo prompt first, then rerun so the sidebar
+    # immediately reflects updated Session Cost/Tokens, Trending FAQs, and Employee Email.
     if st.session_state.queued_prompt:
         q = st.session_state.queued_prompt
         st.session_state.queued_prompt = None
         handle_user_message(q)
+        st.rerun()
 
     # Render chat history
     for idx, msg in enumerate(st.session_state.messages):
