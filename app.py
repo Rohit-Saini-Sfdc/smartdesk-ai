@@ -39,6 +39,15 @@ from src.ticketing.service import TicketingService
 
 load_dotenv()
 
+# Sync Streamlit Community Cloud st.secrets into os.environ so LiteLLM, ADK,
+# ChromaDB/OpenAI embeddings, GitHub ticketing, and LangSmith pick them up seamlessly.
+try:
+    for _sec_key, _sec_val in st.secrets.items():
+        if isinstance(_sec_val, (str, int, float, bool)) and _sec_key not in os.environ:
+            os.environ[_sec_key] = str(_sec_val)
+except Exception:
+    pass
+
 BASE_DIR = Path(__file__).resolve().parent
 KB_PATH = BASE_DIR / "data" / "knowledge_base" / "kb_entries.json"
 GAPS_PATH = BASE_DIR / "data" / "knowledge_base" / "deliberate_gaps.json"

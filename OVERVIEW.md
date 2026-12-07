@@ -327,9 +327,19 @@ flowchart LR
 | Environment | Runtime | Artifacts |
 | :--- | :--- | :--- |
 | **Local Dev (Live Now)** | Streamlit + ADK + SQLite at `http://localhost:8501` | `app.py`, `.env.example` |
-| **Local Container** | Docker matching Cloud Run runtime | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml) |
-| **GCP Agent Tier** | Managed ADK on **Vertex AI Agent Engine** | [`deploy/vertex_agent_app.py`](deploy/vertex_agent_app.py), [`deploy/deploy_vertex_agent.py`](deploy/deploy_vertex_agent.py) |
-| **GCP Web Tier** | Serverless **Cloud Run** (`2 GiB`, scale 0–5) | [`deploy/deploy_cloud_run.sh`](deploy/deploy_cloud_run.sh) |
+| **Streamlit Community Cloud** *(Fastest Live URL)* | Free GitHub-connected cloud app (`share.streamlit.io`) · Python 3.12 · `st.secrets` auto-synced to env + cold-boot auto-indexing | `app.py`, `requirements.txt`, `.streamlit/config.toml` |
+| **Local Container / Render / HF Spaces** | Portable Docker container honoring `${PORT}` (`8501` / `7860`) | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml) |
+| **GCP Agent Tier** *(Enterprise Split)* | Managed ADK on **Vertex AI Agent Engine** | [`deploy/vertex_agent_app.py`](deploy/vertex_agent_app.py), [`deploy/deploy_vertex_agent.py`](deploy/deploy_vertex_agent.py) |
+| **GCP Web Tier** *(Enterprise Split)* | Serverless **Cloud Run** (`2 GiB`, scale 0–5, Secret Manager) | [`deploy/deploy_cloud_run.sh`](deploy/deploy_cloud_run.sh) |
+
+### Supported Cloud Hosting Options (Hosting-Agnostic Abstraction)
+
+| Platform | Setup Time | Cost | Ideal Use Case | Persistence Strategy |
+| :--- | :--- | :--- | :--- | :--- |
+| **Streamlit Community Cloud** | ~2 min | Free | Instant live HTTPS demo URL from GitHub (`Rohit-Saini-Sfdc/smartdesk-ai`) | Auto-indexes KB on boot; add `GITHUB_TOKEN` in Secrets for persistent tickets |
+| **Google Cloud Run + Vertex AI** | ~5–10 min | Free tier / Pay-per-use | Enterprise production with **GCP Cloud Trace, Cloud Logging, Model Armor & IAP SSO** | Shared **GitHub Issues** (or Cloud SQL / Firestore) via Secret Manager |
+| **Hugging Face Spaces (Docker)** | ~5 min | Free (16 GB RAM) | Public/private Docker AI showcase | Uses existing `Dockerfile` (`PORT=7860`) + Secrets |
+| **Render / Railway (Docker)** | ~5 min | Free / \$5/mo | Git-push container deploys with optional persistent volume | Attached disk keeps SQLite (`tickets.db`, `feedback.db`, `analytics.db`) across restarts |
 
 ---
 

@@ -113,10 +113,13 @@ class HybridRetriever:
         self.chroma_client = chromadb.PersistentClient(path=str(self.chroma_dir))
         self.collection = self.chroma_client.get_or_create_collection(name=self.collection_name)
 
-        # Initialize BM25 from cache
+        # Initialize BM25 from cache (and ensure ChromaDB collection is populated on cold cloud boot)
         self.bm25_model: Optional[BM25Okapi] = None
         self.corpus_chunks: List[Dict[str, Any]] = []
         self._load_bm25_index()
+        if self.collection.count() == 0:
+            logger.info("ChromaDB collection empty on cold boot. Triggering automated indexing.")
+            self._build_indexes_if_needed()
 
         self.indexer = KnowledgeBaseIndexer(
             kb_path=str(self.kb_path),
@@ -175,6 +178,7 @@ class HybridRetriever:
             api_key=self.api_key,
         )
         indexer.build_indexes()
+        self.collection = self.chroma_client.get_or_create_collection(name=self.collection_name)
         with open(self.bm25_path, "rb") as f:
             data = pickle.load(f)
             self.bm25_model = data["bm25_model"]
