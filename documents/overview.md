@@ -333,6 +333,10 @@ flowchart LR
 | **GCP Agent Tier** *(Enterprise Split)* | Managed ADK on **Vertex AI Agent Engine** | [`deploy/vertex_agent_app.py`](../deploy/vertex_agent_app.py), [`deploy/deploy_vertex_agent.py`](../deploy/deploy_vertex_agent.py) |
 | **GCP Web Tier** *(Enterprise Split)* | Serverless **Cloud Run** (`2 GiB`, scale 0–5, Secret Manager) | [`deploy/deploy_cloud_run.sh`](../deploy/deploy_cloud_run.sh) |
 
+> **Deployment Footprint — Streamlit Cloud vs. GCP:**
+> - **Streamlit Community Cloud:** The app deploys **directly from GitHub** using only `app.py`, `requirements.txt`, and Secrets — **no Docker, no container builds, and no deployment scripts are required**.
+> - **Google Cloud (GCP):** Production deployment on GCP requires [`Dockerfile`](../Dockerfile) (to containerize the Streamlit UI for Cloud Run) along with the deployment scripts inside [`deploy/`](../deploy) ([`deploy/deploy_cloud_run.sh`](../deploy/deploy_cloud_run.sh) for Cloud Run and [`deploy/deploy_vertex_agent.py`](../deploy/deploy_vertex_agent.py) / [`deploy/vertex_agent_app.py`](../deploy/vertex_agent_app.py) for Vertex AI Agent Engine).
+
 ### Supported Cloud Hosting Options (Hosting-Agnostic Abstraction)
 
 | Platform | Setup Time | Cost | Ideal Use Case | Persistence Strategy |
