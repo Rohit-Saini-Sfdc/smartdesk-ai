@@ -516,9 +516,10 @@ class HybridRetriever:
             bm25_norm = min(1.0, top_bm25 / 15.0)
 
             if self.has_real_embeddings:
-                # Weak-signal guard: if BOTH semantic similarity AND BM25 keyword match are weak,
-                # cap confidence in the Low (< 0.38) zone so unrelated docs trigger ticket escalation.
-                if top_dense_sim < 0.42 and top_bm25 < 7.0:
+                # Weak-signal guard: if semantic similarity is low (< 0.42) AND BM25 is not a
+                # genuinely strong keyword match (< 15.0), cap confidence in the Low (< 0.38) zone
+                # so unrelated docs trigger ticket escalation instead of false High scores.
+                if top_dense_sim < 0.42 and top_bm25 < 15.0:
                     confidence = round(min(0.35, 0.50 * top_dense_sim + 0.25 * bm25_norm), 3)
                 else:
                     confidence = round(

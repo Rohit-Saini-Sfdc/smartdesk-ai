@@ -798,7 +798,7 @@ def build_deck(output_path: Path) -> Path:
         s6, 7.22, 3.28, 5.36, 1.28,
         [
             ("Layer 1 · Gap Rules & RBAC Filter", "Pre-filters restricted docs (with notice) & catches adjacent-keyword gaps."),
-            ("Layer 2 · Statistical Weak-Signal Cap", "Caps confidence <=0.35 whenever both Dense (<0.42) and BM25 (<7.0) are weak."),
+            ("Layer 2 · Statistical Weak-Signal Cap", "Caps confidence <=0.35 whenever Dense (<0.42) & BM25 (<15.0) are weak."),
             ("Layer 3 · LLM Grounding Guardrail", "Prompts forbid inventing policy clauses — verified 1.000 Faithfulness."),
         ],
         size=9.4, space_after=4,

@@ -717,7 +717,7 @@ flowchart TD
 
 - **Confidence Formula (Pure Dense + BM25 + RRF):**
   $$\text{Confidence} = 0.40 \cdot \text{RRF}_{\text{norm}} + 0.40 \cdot \text{DenseSim} + 0.20 \cdot \text{BM25}_{\text{norm}}$$
-  *(Weak-signal cap: if both `DenseSim < 0.42` and `BM25 < 7.0`, confidence caps at `<= 0.35` (`🔴Low`). Offline BM25-only fallback shifts weights to `0.55 RRF_norm + 0.45 BM25_norm`. Worked example — `IT-02` VPN: `0.40(1.0) + 0.40(0.648) + 0.20(1.0) = 0.859` / `85.9%`.)*
+  *(Weak-signal cap: if both `DenseSim < 0.42` and `BM25 < 15.0`, confidence caps at `<= 0.35` (`🔴Low`). Offline BM25-only fallback shifts weights to `0.55 RRF_norm + 0.45 BM25_norm`. Worked example — `IT-02` VPN: `0.40(1.0) + 0.40(0.648) + 0.20(1.0) = 0.859` / `85.9%`.)*
 - **API Calls per Turn:** Retrieval uses **0 generative LLM calls** (only 1 `text-embedding-3-small` call, ~\$0.000001). Agent turn uses **2 LLM calls** (Call #1 selects tool/query; Call #2 synthesizes final cited answer).
 
 ---
@@ -922,7 +922,7 @@ Rather than trusting a single search score, the system blends **three pure retri
 
 #### 2. Built-In Anti-Hallucination Safeguards (Before the Score Is Finalized)
 - **Known Knowledge-Gap Detector:** Certain out-of-scope requests (such as broken hardware, office parking, 9-month sabbaticals, or production AWS root access) share everyday words with valid policies. A dedicated gap check forces those straight to **Low (`15%`)** so they never trigger false answers.
-- **Weak-Signal Cap:** Because rank-based fusion (RRF) always crowns a "#1" document even when every remaining policy is a poor match, a weak-signal guard caps confidence at **≤ 35%** whenever **both** semantic similarity (`< 0.42`) and BM25 match (`< 7.0`) are weak — automatically routing unrelated queries to human ticket escalation.
+- **Weak-Signal Cap:** Because rank-based fusion (RRF) always crowns a "#1" document even when every remaining policy is a poor match, a weak-signal guard caps confidence at **≤ 35%** whenever semantic similarity is low (`< 0.42`) and BM25 is not a genuinely strong keyword match (`< 15.0`) — automatically routing unrelated queries to human ticket escalation.
 
 #### 3. How the Score Drives the 3-Zone Confidence Gate
 - **🟢 High (`≥ 58%`):** Strong match — the agent synthesizes a direct, grounded answer citing the authoritative policy source(s).
