@@ -129,7 +129,7 @@ smartdesk-ai/
 ├── .env.example                        # Environment template (LLM Providers, GitHub, GCP, LangSmith)
 ├── readme.md                           # Project overview, benchmarks, quickstart & GCP runbook
 ├── documents/
-│   ├── overview.md                     # Executive & Technical Demo Guide (11 Mermaid diagrams + 9 live demos)
+│   ├── overview.md                     # Executive & Technical Demo Guide (12 Mermaid diagrams + 14 live demos)
 │   ├── requirements.md                 # Product Requirements Document (PRD)
 │   ├── guiding_principles.md           # 7 Core Engineering Principles (Abstraction, OTel, Cost, Resilience, Security, Testing)
 │   └── journey.md                      # Chronological progress & Architecture Decisions (AD-01..AD-21)
