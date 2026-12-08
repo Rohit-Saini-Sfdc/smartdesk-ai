@@ -95,19 +95,28 @@ class SmartDeskResponse:
 
 def _dynamic_system_instruction(ctx: ReadonlyContext) -> str:
     """
-    Inject the current verified SSO role from ADK session state on every turn
-    so role changes in the same conversation ALWAYS trigger a fresh KB search
-    while user chat text can never spoof SSO privileges.
+    Inject the current verified SSO role and session corporate email from ADK session
+    state on every turn so role/email changes in the sidebar take effect immediately
+    without re-asking for email, while user chat text can never spoof SSO privileges.
     """
     state = getattr(ctx, "state", None) or {}
     active_role = normalize_user_role(state.get("user_role", "employee"))
+    active_email = (state.get("employee_email") or "").strip().lower()
+    email_line = (
+        f"- **Verified Session Corporate Email:** `{active_email}` "
+        "(already set in the employee's session — reuse this email automatically when calling "
+        "`draft_support_ticket`, `check_ticket_status`, or `add_ticket_comment` WITHOUT asking the employee for their email again!)\n"
+        if active_email
+        else "- **Verified Session Corporate Email:** *(not set yet — ask the employee once if needed for ticket creation or status lookup)*\n"
+    )
     return (
         f"{SMARTDESK_SYSTEM_INSTRUCTION}\n\n"
         "### ACTIVE VERIFIED SSO SESSION CONTEXT\n"
         f"- **Current Verified SSO Role:** `{active_role}`\n"
-        "- If this Verified SSO Role differs from an earlier turn in the conversation, "
+        f"{email_line}"
+        "- If the Verified SSO Role or Email differs from an earlier turn in the conversation, "
         "you **MUST** call `search_knowledge_base` (or `check_ticket_status`) fresh instead of "
-        "reusing an earlier refusal or answer from a previous role.\n"
+        "reusing an earlier refusal or answer from a previous role/email.\n"
     )
 
 

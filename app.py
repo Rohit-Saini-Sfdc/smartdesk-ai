@@ -598,11 +598,10 @@ with st.sidebar:
     )
     if email_input.strip().lower() != (remembered_email or "").lower():
         st.session_state.sidebar_email = email_input.strip().lower()
-        if st.session_state.sidebar_email:
-            agent.set_employee_email(
-                email=st.session_state.sidebar_email,
-                session_id=st.session_state.session_id,
-            )
+        agent.set_employee_email(
+            email=st.session_state.sidebar_email,
+            session_id=st.session_state.session_id,
+        )
 
     if st.button("🔄 New Conversation", use_container_width=True):
         st.session_state.session_id = f"web_{uuid.uuid4().hex[:10]}"
