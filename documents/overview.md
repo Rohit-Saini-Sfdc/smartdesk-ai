@@ -866,21 +866,19 @@ Before moving from pilot to full company-wide rollout on GCP, confirm these thre
 
 ### FAQ 1 — How does the application compute the estimated cost, tokens, and latency?
 
-SmartDesk AI computes all three metrics deterministically on every agent turn inside [`src/agent/agent.py`](../src/agent/agent.py) and [`src/agent/config.py`](../src/agent/config.py), then surfaces them in the Tab 1 response metadata strip, the Sidebar **Session Cost** counter (used to enforce `MAX_SESSION_COST_USD`), structured JSON Cloud Logging, and LangSmith traces.
+SmartDesk AI measures all three metrics on every conversation turn and displays them per answer in Tab 1, accumulates them in the Sidebar **Session Cost** meter (which enforces the session spend cap), and logs them to Cloud Logging and LangSmith.
 
-#### 1. Tokens (`src/agent/agent.py`)
-- **Exact LLM Provider Counts (Primary Path):** As Google ADK's `Runner.run(...)` streams turn events across all model calls in a turn (typically **2 LLM calls** for a RAG turn: Call #1 for tool selection + Call #2 for final cited synthesis), `_collect_from_runner()` reads `event.usage_metadata` on every event and sums:
-  - `input_tokens += usage.prompt_token_count`
-  - `output_tokens += usage.candidates_token_count`
-- **Fallback Token Estimator (Missing Provider Metadata):** If a provider omits `usage_metadata` (for example, certain local Ollama backends), SmartDesk AI falls back to a standard `~4 chars/token` approximation:
-  - `input_tokens = max(1, (len(message) + len(retrieved_context)) // 4)`
-  - `output_tokens = max(1, len(final_text) // 4)`
-- **Embedding Tokens:** Whenever `search_knowledge_base` runs with live OpenAI embeddings (`has_real_embeddings=True`), query embedding tokens are estimated as `max(1, len(message) // 4)` (typically ~5–20 tokens).
-- **Zero-Token Early Exits:** Queries blocked by the YAML security pre-validator (`< 1 ms`), access gate (`APP_ACCESS_CODE`), or session FinOps cap never call an LLM and record **`0` tokens**.
-- **Total Tokens Reported:** `total_tokens = input_tokens + output_tokens + embedding_tokens`.
+#### 1. Tokens — Where Do the Numbers Come From?
+- **The LLM Provider Is the Source of Truth:** When OpenAI, Gemini, or Claude processes a request, the **LLM API itself** counts the exact input and output tokens using its own tokenizer and returns those counts in the API response.
+- **Pass-Through via LiteLLM & Google ADK:** LiteLLM and Google ADK do **not** run a separate tokenizer — they simply normalize and forward the provider's exact token counts on each step of the agent's turn.
+- **Summed Across Multi-Step Turns:** Because a typical RAG turn makes **2 LLM calls** (Call #1 to choose the right tool + Call #2 to synthesize the cited answer), the app sums the provider-reported input and output tokens across every step in the turn.
+- **Two Small Lightweight Estimates:**
+  - If a local model (such as Ollama) omits token usage metadata, the app falls back to the standard industry rule of thumb (**~4 characters per token**).
+  - For the tiny semantic-search query embedding step (typically ~5–20 tokens), it uses the same ~4-characters-per-token estimate.
+- **Zero-Token Early Exits:** Queries blocked by the Access Gate, session limits, or `< 1 ms` security guardrail never reach an LLM and always record **`0` tokens**.
 
-#### 2. Estimated Cost in USD (`src/agent/config.py` → `calculate_turn_cost_usd()`)
-- **Published Reference Pricing Table (`MODEL_PRICING_PER_1M_TOKENS`):** Looks up per-1M-token USD rates for the exact model that served the turn (`active_model_used`, including automatic secondary-LLM failovers). Lookup matches longest model suffix first so `gpt-4o-mini` matches before `gpt-4o`, local `ollama/*` models price at `$0.00`, and unrecognized cloud models fall back conservatively to `$1.00` input / `$4.00` output:
+#### 2. Estimated Cost (USD)
+- **Model-Aware Pricing Table:** The app multiplies the turn's input tokens, output tokens, and query embedding tokens by published per-1-million-token USD pricing for whichever model actually served the turn (automatically switching rates if a secondary fallback model handled the request, and pricing local Ollama models at **`$0.00`**):
 
 | Model / Embedding | Input Rate (per 1M tokens) | Output Rate (per 1M tokens) |
 | :--- | :---: | :---: |
@@ -896,19 +894,14 @@ SmartDesk AI computes all three metrics deterministically on every agent turn in
 - **Per-Turn Formula:**
   $$\text{Total Cost (USD)} = \left(\frac{\text{Input Tokens}}{1{,}000{,}000} \times R_{\text{in}}\right) + \left(\frac{\text{Output Tokens}}{1{,}000{,}000} \times R_{\text{out}}\right) + \left(\frac{\text{Embedding Tokens}}{1{,}000{,}000} \times \$0.02\right)$$
 - **Worked Example (Typical 2-Call RAG Turn: ~4,800 input + ~400 output + ~15 embedding tokens):**
-  - On **`gpt-4o`**: `$0.0120 + $0.0040 + $0.0000003 ≈ $0.0160` per turn.
-  - On **`gpt-4o-mini`**: `$0.00072 + $0.00024 + $0.0000003 ≈ $0.00096` (~`$0.001`) per turn — **~16× FinOps cost reduction**.
-- **Session Accumulation (`app.py`):** Each turn's `total_cost_usd` (rounded to 6 decimals) is added to `st.session_state.session_total_cost_usd` for the live Sidebar **Session Cost** meter and checked before each new turn against `MAX_SESSION_COST_USD`.
+  - On **`gpt-4o`**: `~$0.016` per turn (`$0.012` input + `$0.004` output + negligible embedding cost).
+  - On **`gpt-4o-mini`**: `~$0.001` per turn — a **~16× FinOps cost reduction** for the same cited answer.
+- **Session Budget Enforcement:** Every turn's USD cost is added to the live Sidebar **Session Cost** counter and checked before each new turn against the configured session spend limit.
 
-#### 3. Latency (`src/agent/agent.py`)
-- **High-Resolution Monotonic Timer:** `_chat_sync()` captures `start_time = time.perf_counter()` at entry and computes `latency_ms = round((time.perf_counter() - start_time) * 1000, 2)` immediately before returning `SmartDeskResponse`.
-- **What Is Included (True End-to-End Wall-Clock Turn Latency):**
-  1. Session setup + YAML security pre-validation (`< 1 ms`; returns immediately if blocked)
-  2. Google ADK orchestration + LLM Call #1 (intent & tool routing)
-  3. Tool execution (ChromaDB dense HNSW + per-role BM25 + RRF Hybrid RAG, or GitHub Issues / SQLite ticketing API)
-  4. Any exponential-backoff retries or secondary-LLM failover time (if triggered)
-  5. LLM Call #2 (grounded cited synthesis)
-- **Where Displayed:** Shown per message in Tab 1 (`Latency: XXXX ms`), emitted as `latency_ms` in structured JSON Cloud Logging, and broken down by individual tool/LLM spans in **LangSmith** and **GCP Cloud Trace (OTel)**.
+#### 3. Latency
+- **End-to-End Wall-Clock Timer:** The app starts a high-resolution timer the moment the user's message arrives and stops it the moment the final response is ready to render.
+- **What It Captures:** True user-perceived turnaround time — including the `< 1 ms` security check, agent routing (LLM Call #1), tool execution (Hybrid RAG search or live GitHub Issues API call), any automatic retry/failover delay, and final cited synthesis (LLM Call #2).
+- **Granular Breakdown:** The chat UI shows total turn latency (`Latency: XXXX ms`), while **LangSmith** and **GCP Cloud Trace** break that total down step-by-step across each LLM call and tool span.
 
 ---
 
