@@ -171,7 +171,10 @@ class SmartDeskTools:
         else:
             status_val = "found"
 
-        restricted_notice = str(result.metadata.get("restricted_notice") or "")
+        restricted_notice = str((getattr(result, "metadata", None) or {}).get("restricted_notice") or "")
+        blocked_doc_ids = list(getattr(result, "blocked_doc_ids", None) or [])
+        blocked_doc_titles = list(getattr(result, "blocked_doc_titles", None) or [])
+        restricted_blocked = bool(getattr(result, "restricted_access_blocked", False))
 
         retrieval_record = {
             "query": query,
@@ -179,9 +182,9 @@ class SmartDeskTools:
             "confidence": round(result.confidence, 4),
             "confidence_zone": result.confidence_zone,
             "user_role": user_role,
-            "restricted_access_blocked": result.restricted_access_blocked,
-            "blocked_doc_ids": list(result.blocked_doc_ids),
-            "blocked_doc_titles": list(result.blocked_doc_titles),
+            "restricted_access_blocked": restricted_blocked,
+            "blocked_doc_ids": blocked_doc_ids,
+            "blocked_doc_titles": blocked_doc_titles,
             "restricted_notice": restricted_notice,
             "escalation_needed": result.escalation_needed,
             "suggested_action": result.suggested_action,
@@ -213,9 +216,9 @@ class SmartDeskTools:
                 "confidence": round(result.confidence, 4),
                 "confidence_zone": "low",
                 "user_role": user_role,
-                "restricted_access_blocked": result.restricted_access_blocked,
-                "blocked_doc_ids": list(result.blocked_doc_ids),
-                "blocked_doc_titles": list(result.blocked_doc_titles),
+                "restricted_access_blocked": restricted_blocked,
+                "blocked_doc_ids": blocked_doc_ids,
+                "blocked_doc_titles": blocked_doc_titles,
                 "restricted_notice": restricted_notice,
                 "escalation_needed": True,
                 "suggested_action": "escalate_to_ticket",
@@ -230,9 +233,9 @@ class SmartDeskTools:
                 "confidence": round(result.confidence, 4),
                 "confidence_zone": "borderline",
                 "user_role": user_role,
-                "restricted_access_blocked": result.restricted_access_blocked,
-                "blocked_doc_ids": list(result.blocked_doc_ids),
-                "blocked_doc_titles": list(result.blocked_doc_titles),
+                "restricted_access_blocked": restricted_blocked,
+                "blocked_doc_ids": blocked_doc_ids,
+                "blocked_doc_titles": blocked_doc_titles,
                 "restricted_notice": restricted_notice,
                 "escalation_needed": False,
                 "suggested_action": "answer_with_ticket_offer",
@@ -252,9 +255,9 @@ class SmartDeskTools:
             "confidence": round(result.confidence, 4),
             "confidence_zone": "high",
             "user_role": user_role,
-            "restricted_access_blocked": result.restricted_access_blocked,
-            "blocked_doc_ids": list(result.blocked_doc_ids),
-            "blocked_doc_titles": list(result.blocked_doc_titles),
+            "restricted_access_blocked": restricted_blocked,
+            "blocked_doc_ids": blocked_doc_ids,
+            "blocked_doc_titles": blocked_doc_titles,
             "restricted_notice": restricted_notice,
             "escalation_needed": False,
             "suggested_action": "answer",

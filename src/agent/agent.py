@@ -552,6 +552,8 @@ class SmartDeskAgent:
         used_fallback_llm = False
 
         # 1. Primary LLM with exponential-backoff retry
+        primary_error_msg: Optional[str] = None
+        fallback_error_msg: Optional[str] = None
         for attempt in range(self.max_retries):
             try:
                 turn_data = _collect_from_runner(self.runner)
@@ -559,6 +561,7 @@ class SmartDeskAgent:
                 break
             except Exception as exc:
                 last_error = exc
+                primary_error_msg = f"{type(exc).__name__}: {exc}"
                 logger.warning(
                     "Primary LLM '%s' attempt %d/%d failed: %s",
                     self.model_name,
@@ -582,6 +585,7 @@ class SmartDeskAgent:
                 used_fallback_llm = True
                 last_error = None
             except Exception as fb_exc:
+                fallback_error_msg = f"{type(fb_exc).__name__}: {fb_exc}"
                 logger.error(
                     "Secondary fallback LLM '%s' also failed: %s",
                     self.fallback_model_name,
@@ -600,7 +604,7 @@ class SmartDeskAgent:
                 confidence=None,
                 escalation_needed=True,
                 latency_ms=latency_ms,
-                used_fallback_llm=bool(self.fallback_runner is not None),
+                used_fallback_llm=False,
             )
             return SmartDeskResponse(
                 text=(
@@ -610,14 +614,26 @@ class SmartDeskAgent:
                     "or check existing tickets in the **Ticket Management Dashboard** tab."
                 ),
                 session_id=session_id,
-                tool_calls=[],
+                tool_calls=[
+                    {
+                        "name": "llm_failover_diagnostic",
+                        "args": {
+                            "primary_model": self.model_name,
+                            "fallback_model": self.fallback_model_name or "None",
+                        },
+                        "response": {
+                            "primary_error": (primary_error_msg or "")[:240],
+                            "fallback_error": (fallback_error_msg or "Not attempted")[:240],
+                        },
+                    }
+                ],
                 escalation_needed=True,
                 pending_ticket_draft=state.get("pending_ticket_draft"),
                 employee_email=state.get("employee_email") or None,
                 latency_ms=latency_ms,
                 langsmith_traced=is_langsmith_enabled(),
                 model_used=self.model_name,
-                used_fallback_llm=bool(self.fallback_runner is not None),
+                used_fallback_llm=False,
             )
 
         tool_calls_log = turn_data["tool_calls"]

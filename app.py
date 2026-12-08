@@ -187,8 +187,12 @@ st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 # =============================================================================
 
 @st.cache_resource(show_spinner="Initializing Hybrid RAG Retriever (ChromaDB + BM25)...")
-def get_retriever() -> HybridRetriever:
+def _cached_retriever(schema_version: str) -> HybridRetriever:
     return HybridRetriever()
+
+
+def get_retriever() -> HybridRetriever:
+    return _cached_retriever("v3_pure_filter_rbac")
 
 
 @st.cache_resource(show_spinner="Connecting Ticketing Service...")
