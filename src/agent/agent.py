@@ -285,7 +285,7 @@ class SmartDeskAgent:
             if session is not None:
                 ev = Event(
                     invocation_id=f"sys_{uuid.uuid4().hex[:8]}",
-                    author="system",
+                    author=self.adk_agent.name,
                     actions=EventActions(state_delta=state_delta),
                 )
                 await self.session_service.append_event(session=session, event=ev)
@@ -392,11 +392,6 @@ class SmartDeskAgent:
         """Explicitly update the verified SSO user role in session state (never settable from chat text)."""
         norm_role = normalize_user_role(role)
         self.ensure_session(user_id=user_id, session_id=session_id, user_role=norm_role)
-        self._update_session_state(
-            session_id=session_id,
-            user_id=user_id,
-            state_delta={"user_role": norm_role},
-        )
         return norm_role
 
     def reset_session(
