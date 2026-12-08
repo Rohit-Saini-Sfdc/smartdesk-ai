@@ -129,7 +129,7 @@ smartdesk-ai/
 ├── .env.example                        # Environment template (LLM Providers, GitHub, GCP, LangSmith)
 ├── readme.md                           # Project overview, benchmarks, quickstart & GCP runbook
 ├── documents/
-│   ├── smartdesk_ai_deck.pptx          # 12-slide Executive & Technical Presentation Deck (with speaker notes)
+│   ├── smartdesk_ai_deck.pptx          # 13-slide Interactive Slide + Live Demo Deck (with speaker notes)
 │   ├── overview.md                     # Executive & Technical Demo Guide (12 Mermaid diagrams + 14 live demos)
 │   ├── requirements.md                 # Product Requirements Document (PRD)
 │   ├── guiding_principles.md           # 7 Core Engineering Principles (Abstraction, OTel, Cost, Resilience, Security, Testing)
@@ -145,15 +145,15 @@ smartdesk-ai/
 │   ├── deploy_vertex_agent.py          # Vertex AI Agent Engine deployment script (Secret Manager wired)
 │   └── deploy_cloud_run.sh             # Google Cloud Run Streamlit deployment script (Secret Manager wired)
 ├── scripts/
-│   ├── build_deck.py                   # Generates documents/smartdesk_ai_deck.pptx (12-slide executive deck)
+│   ├── build_deck.py                   # Generates documents/smartdesk_ai_deck.pptx (13-slide interactive deck)
 │   └── generate_kb.py                  # Compiles domain Markdown docs from canonical JSON
 ├── data/
-│   ├── retrieval_eval_report.json      # Step 2 quantitative retrieval benchmark (118 queries)
+│   ├── retrieval_eval_report.json      # Step 2 quantitative retrieval benchmark (130 queries incl. RBAC)
 │   ├── generation_eval_report.json     # Step 6 LLM-as-a-Judge generation scorecard (16 queries)
 │   └── knowledge_base/
-│       ├── kb_entries.json             # Canonical master dataset (50 policies)
+│       ├── kb_entries.json             # Canonical master dataset (53 policies: 50 standard + 3 restricted RBAC)
 │       ├── deliberate_gaps.json        # 6 intentional escalation test scenarios
-│       └── markdown/                   # 50 generated Markdown policy docs
+│       └── markdown/                   # 53 generated Markdown policy docs
 ├── src/
 │   ├── __init__.py
 │   ├── access_control.py               # Portable secret-backed Access Gate (APP_ACCESS_CODE, ALLOWED_EMAILS) & Session FinOps Caps
