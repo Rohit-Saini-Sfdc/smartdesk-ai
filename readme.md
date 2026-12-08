@@ -129,6 +129,7 @@ smartdesk-ai/
 ├── .env.example                        # Environment template (LLM Providers, GitHub, GCP, LangSmith)
 ├── readme.md                           # Project overview, benchmarks, quickstart & GCP runbook
 ├── documents/
+│   ├── smartdesk_ai_deck.pptx          # 12-slide Executive & Technical Presentation Deck (with speaker notes)
 │   ├── overview.md                     # Executive & Technical Demo Guide (12 Mermaid diagrams + 14 live demos)
 │   ├── requirements.md                 # Product Requirements Document (PRD)
 │   ├── guiding_principles.md           # 7 Core Engineering Principles (Abstraction, OTel, Cost, Resilience, Security, Testing)
@@ -144,6 +145,7 @@ smartdesk-ai/
 │   ├── deploy_vertex_agent.py          # Vertex AI Agent Engine deployment script (Secret Manager wired)
 │   └── deploy_cloud_run.sh             # Google Cloud Run Streamlit deployment script (Secret Manager wired)
 ├── scripts/
+│   ├── build_deck.py                   # Generates documents/smartdesk_ai_deck.pptx (12-slide executive deck)
 │   └── generate_kb.py                  # Compiles domain Markdown docs from canonical JSON
 ├── data/
 │   ├── retrieval_eval_report.json      # Step 2 quantitative retrieval benchmark (118 queries)
