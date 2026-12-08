@@ -164,14 +164,14 @@ class SmartDeskTools:
                     }
                 )
 
-        if result.restricted_access_blocked:
-            status_val = "access_restricted"
-        elif result.escalation_needed:
+        if result.escalation_needed:
             status_val = "escalation_needed"
         elif result.confidence_zone == "borderline":
             status_val = "borderline_match"
         else:
             status_val = "found"
+
+        restricted_notice = str(result.metadata.get("restricted_notice") or "")
 
         retrieval_record = {
             "query": query,
@@ -181,6 +181,8 @@ class SmartDeskTools:
             "user_role": user_role,
             "restricted_access_blocked": result.restricted_access_blocked,
             "blocked_doc_ids": list(result.blocked_doc_ids),
+            "blocked_doc_titles": list(result.blocked_doc_titles),
+            "restricted_notice": restricted_notice,
             "escalation_needed": result.escalation_needed,
             "suggested_action": result.suggested_action,
             "suggested_category": result.suggested_category,
@@ -193,38 +195,33 @@ class SmartDeskTools:
         if tool_context is not None:
             tool_context.state["last_retrieval"] = retrieval_record
 
-        if result.restricted_access_blocked:
-            return {
-                "status": "access_restricted",
-                "confidence": round(result.confidence, 4),
-                "confidence_zone": "restricted_blocked",
-                "user_role": user_role,
-                "restricted_access_blocked": True,
-                "blocked_doc_ids": list(result.blocked_doc_ids),
-                "escalation_needed": True,
-                "suggested_action": "escalate_to_ticket",
-                "suggested_category": normalize_category(result.suggested_category),
-                "sources": [],
-                "context": result.formatted_context,
-            }
-
         if result.escalation_needed:
+            esc_context = (
+                "No authoritative authorized policy fully covers this request "
+                f"(confidence below threshold: {result.metadata.get('reason', 'Confidence below threshold')}). "
+                "Do NOT fabricate policy details. Acknowledge the gap empathetically "
+                "and offer to create a support ticket."
+            )
+            if restricted_notice:
+                esc_context = (
+                    f"{restricted_notice}\n\n{esc_context} "
+                    "Clearly mention the restricted documents listed above so the employee knows why "
+                    "full information is not available to their role."
+                )
             return {
                 "status": "escalation_needed",
                 "confidence": round(result.confidence, 4),
                 "confidence_zone": "low",
                 "user_role": user_role,
-                "restricted_access_blocked": False,
+                "restricted_access_blocked": result.restricted_access_blocked,
+                "blocked_doc_ids": list(result.blocked_doc_ids),
+                "blocked_doc_titles": list(result.blocked_doc_titles),
+                "restricted_notice": restricted_notice,
                 "escalation_needed": True,
                 "suggested_action": "escalate_to_ticket",
                 "suggested_category": normalize_category(result.suggested_category),
                 "sources": [],
-                "context": (
-                    "No authoritative company policy covers this request. "
-                    f"Reason: {result.metadata.get('reason', 'Confidence below threshold')}. "
-                    "Do NOT fabricate policy details. Acknowledge the gap empathetically "
-                    "and offer to create a support ticket."
-                ),
+                "context": esc_context,
             }
 
         if result.confidence_zone == "borderline":
@@ -233,14 +230,17 @@ class SmartDeskTools:
                 "confidence": round(result.confidence, 4),
                 "confidence_zone": "borderline",
                 "user_role": user_role,
-                "restricted_access_blocked": False,
+                "restricted_access_blocked": result.restricted_access_blocked,
+                "blocked_doc_ids": list(result.blocked_doc_ids),
+                "blocked_doc_titles": list(result.blocked_doc_titles),
+                "restricted_notice": restricted_notice,
                 "escalation_needed": False,
                 "suggested_action": "answer_with_ticket_offer",
                 "suggested_category": result.suggested_category,
                 "sources": sources,
                 "context": (
                     f"{result.formatted_context}\n\n"
-                    "[GATE NOTE — BORDERLINE CONFIDENCE]: This is the closest related policy, "
+                    "[GATE NOTE — BORDERLINE CONFIDENCE]: This is the closest related authorized policy, "
                     "but confidence is moderate. Present what is covered with its [Source: ...] "
                     "citation AND proactively offer to open a support ticket if the employee's "
                     "specific question isn't fully answered."
@@ -252,7 +252,10 @@ class SmartDeskTools:
             "confidence": round(result.confidence, 4),
             "confidence_zone": "high",
             "user_role": user_role,
-            "restricted_access_blocked": False,
+            "restricted_access_blocked": result.restricted_access_blocked,
+            "blocked_doc_ids": list(result.blocked_doc_ids),
+            "blocked_doc_titles": list(result.blocked_doc_titles),
+            "restricted_notice": restricted_notice,
             "escalation_needed": False,
             "suggested_action": "answer",
             "suggested_category": result.suggested_category,

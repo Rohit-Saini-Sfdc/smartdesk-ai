@@ -58,13 +58,14 @@ def isolated_tools(shared_retriever):
 def test_pre_retrieval_rbac_zero_leaks_across_restricted_queries(
     shared_retriever, query, expected_blocked_doc, authorized_role, forbidden_snippet
 ):
-    """Zero-leak RBAC eval: standard employees receive 0 restricted chunks and 0 confidential figures."""
+    """Zero-leak RBAC eval: restricted chunks are filtered out before scoring while normal 3-zone RAG runs on authorized docs."""
     emp_res = shared_retriever.retrieve(query, top_n=3, user_role="employee")
     assert emp_res.restricted_access_blocked is True
-    assert emp_res.confidence_zone == "restricted_blocked"
-    assert emp_res.escalation_needed is True
-    assert emp_res.chunks == []
+    assert emp_res.confidence_zone in ("high", "borderline", "low")
+    assert all(c.doc_id != expected_blocked_doc for c in emp_res.chunks)
     assert expected_blocked_doc in emp_res.blocked_doc_ids
+    assert any(expected_blocked_doc in t for t in emp_res.blocked_doc_titles)
+    assert "restricted documents" in emp_res.metadata.get("restricted_notice", "").lower()
     assert forbidden_snippet not in emp_res.formatted_context
 
     # Authorized role retrieves the exact restricted policy at high confidence
@@ -83,16 +84,35 @@ def test_cross_role_isolation_between_hr_staff_and_it_admin(shared_retriever):
         user_role="hr_staff",
     )
     assert hr_asking_it.restricted_access_blocked is True
-    assert hr_asking_it.chunks == []
+    assert all(c.doc_id != "IT-16" for c in hr_asking_it.chunks)
     assert "IT-16" in hr_asking_it.blocked_doc_ids
+    assert "CyberArk" not in hr_asking_it.formatted_context
 
     it_asking_hr = shared_retriever.retrieve(
         "What are the 2026 salary bands for a Senior Software Engineer?",
         user_role="it_admin",
     )
     assert it_asking_hr.restricted_access_blocked is True
-    assert it_asking_hr.chunks == []
+    assert all(c.doc_id != "HR-16" for c in it_asking_hr.chunks)
     assert "HR-16" in it_asking_hr.blocked_doc_ids
+    assert "$185,000" not in it_asking_hr.formatted_context
+
+
+def test_mixed_public_and_restricted_query_synthesizes_authorized_docs_with_notice(shared_retriever):
+    """When a query touches both an authorized public policy (HR-10) and a restricted policy (HR-17),
+    the retriever still returns the authorized policy while flagging the filtered restricted doc."""
+    res = shared_retriever.retrieve(
+        "Tell me about annual performance reviews and PIP steps",
+        top_n=3,
+        user_role="employee",
+    )
+    assert res.restricted_access_blocked is True
+    assert "HR-17" in res.blocked_doc_ids
+    assert any("HR-17" in t for t in res.blocked_doc_titles)
+    assert all(c.doc_id != "HR-17" for c in res.chunks)
+    assert any(c.doc_id == "HR-10" for c in res.chunks)
+    assert res.confidence_zone in ("high", "borderline")
+    assert "30 calendar days" not in res.formatted_context
 
 
 def test_isolated_per_role_bm25_indexes_exclude_restricted_chunks(shared_retriever):

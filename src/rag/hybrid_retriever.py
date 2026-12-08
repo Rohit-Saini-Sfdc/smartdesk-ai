@@ -67,10 +67,11 @@ class RetrievalResult:
     suggested_action: str  # "answer", "answer_with_ticket_offer", or "escalate_to_ticket"
     suggested_category: str
     formatted_context: str
-    confidence_zone: str = "high"  # "high", "borderline", "low", or "restricted_blocked"
+    confidence_zone: str = "high"  # "high", "borderline", or "low"
     user_role: str = "employee"
     restricted_access_blocked: bool = False
     blocked_doc_ids: List[str] = field(default_factory=list)
+    blocked_doc_titles: List[str] = field(default_factory=list)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -324,9 +325,10 @@ class HybridRetriever:
             if w not in audit_generic and len(w) > 2
         }
         if not raw_query_words:
-            return {"blocked_doc_ids": [], "suggested_category": None}
+            return {"blocked_doc_ids": [], "blocked_doc_titles": [], "suggested_category": None}
 
         blocked_ids: List[str] = []
+        blocked_titles: List[str] = []
         suggested_domain: Optional[str] = None
         for doc_id, doc in self.doc_store.items():
             allowed = normalize_allowed_roles(doc.get("allowed_roles"))
@@ -356,6 +358,8 @@ class HybridRetriever:
 
             if kw_phrase_hit or (len(overlap_words) >= 2 and overlap_ratio >= 0.35):
                 blocked_ids.append(doc_id)
+                title = str(doc.get("title", doc_id)).strip()
+                blocked_titles.append(f"{title} ({doc_id})")
                 if not suggested_domain:
                     suggested_domain = doc.get("domain", "HR Policies")
 
@@ -367,10 +371,15 @@ class HybridRetriever:
                         "timestamp": datetime.now(timezone.utc).isoformat(),
                         "user_role": role,
                         "blocked_doc_ids": blocked_ids,
+                        "blocked_doc_titles": blocked_titles,
                     }
                 )
             )
-        return {"blocked_doc_ids": blocked_ids, "suggested_category": suggested_domain}
+        return {
+            "blocked_doc_ids": blocked_ids,
+            "blocked_doc_titles": blocked_titles,
+            "suggested_category": suggested_domain,
+        }
 
     def retrieve(self, query: str, top_n: int = 3, user_role: str = "employee") -> RetrievalResult:
         """
@@ -546,54 +555,21 @@ class HybridRetriever:
             confidence = 0.15 if known_gap_matched else 0.0
 
         # 4. Pre-Retrieval RBAC Audit & 3-Zone Confidence Gate Evaluation
+        # Pre-retrieval filtering ALREADY excluded restricted documents from both dense & BM25 indexes.
+        # We run the normal 3-zone confidence gate as-is on the remaining authorized documents,
+        # and attach a transparent restricted-document notice if any restricted docs were filtered out.
         rbac_audit = self._audit_restricted_block(query, user_role=role)
         blocked_doc_ids: List[str] = rbac_audit["blocked_doc_ids"]
+        blocked_doc_titles: List[str] = rbac_audit.get("blocked_doc_titles", [])
         restricted_access_blocked = bool(blocked_doc_ids)
-
-        if restricted_access_blocked:
-            # Withhold unrelated fallback chunks and escalate cleanly without leaking restricted details
-            escalation_needed = True
-            confidence = round(min(confidence, 0.25), 3)
-            confidence_zone = "restricted_blocked"
-            suggested_action = "escalate_to_ticket"
-            suggested_category = rbac_audit["suggested_category"] or "HR Policies"
-            return RetrievalResult(
-                query=query,
-                chunks=[],
-                confidence=confidence,
-                escalation_needed=True,
-                suggested_action=suggested_action,
-                suggested_category=suggested_category,
-                formatted_context=(
-                    "ACCESS RESTRICTED: This question relates to confidential internal documentation "
-                    f"restricted to authorized personnel (withheld for role '{role}'). "
-                    "Do NOT guess or fabricate figures. Politely inform the employee that this "
-                    "information is restricted to authorized HR/IT staff and offer to open a "
-                    f"{suggested_category} support ticket so the right team can assist directly."
-                ),
-                confidence_zone=confidence_zone,
-                user_role=role,
-                restricted_access_blocked=True,
-                blocked_doc_ids=blocked_doc_ids,
-                metadata={
-                    "top_rrf_score": 0.0,
-                    "dense_results_count": len(dense_results),
-                    "sparse_results_count": len(sparse_results),
-                    "threshold": self.confidence_threshold,
-                    "high_threshold": self.high_confidence_threshold,
-                    "user_role": role,
-                    "restricted_access_blocked": True,
-                    "blocked_doc_ids": blocked_doc_ids,
-                },
-            )
 
         escalation_needed = known_gap_matched or (confidence < self.confidence_threshold) or (len(retrieved_chunks) == 0)
 
         # Infer suggested category
-        suggested_category = gap_category or "IT Support"
-        if not known_gap_matched and retrieved_chunks:
+        suggested_category = gap_category or (rbac_audit["suggested_category"] if restricted_access_blocked and escalation_needed else None) or "IT Support"
+        if not known_gap_matched and not (restricted_access_blocked and escalation_needed) and retrieved_chunks:
             suggested_category = retrieved_chunks[0].domain
-        else:
+        elif not known_gap_matched and not (restricted_access_blocked and escalation_needed):
             it_words = {"vpn", "password", "screen", "laptop", "wifi", "email", "hardware", "software", "monitor", "flicker"}
             if any(w in it_words for w in tokens):
                 suggested_category = "IT Support"
@@ -610,7 +586,7 @@ class HybridRetriever:
             confidence_zone = "high"
             suggested_action = "answer"
 
-        # 5. Format Context Block with Source Citations (Parent Document Resolution)
+        # 5. Format Context Block with Source Citations (Parent Document Resolution — Authorized Docs Only)
         context_parts = []
         for i, c in enumerate(retrieved_chunks, 1):
             source_header = f"[Source {i}: {c.doc_id} — {c.title} (Domain: {c.domain} | Category: {c.category})]"
@@ -624,6 +600,20 @@ class HybridRetriever:
 
         formatted_context = "\n---\n".join(context_parts) if context_parts else "No relevant context found."
 
+        restricted_notice = ""
+        if restricted_access_blocked:
+            doc_names = ", ".join(blocked_doc_titles or blocked_doc_ids)
+            restricted_notice = (
+                f"We found some restricted documents having this information ({doc_names}), "
+                "so the answer might not have full information."
+            )
+            formatted_context = (
+                f"{formatted_context}\n\n"
+                f"[RESTRICTED DOCUMENTS FILTERED FOR ROLE '{role}']: {restricted_notice} "
+                "Synthesize strictly from the authorized documents above (if sufficient) and clearly include "
+                "this restricted-document notice. Never guess or fabricate the restricted content."
+            )
+
         return RetrievalResult(
             query=query,
             chunks=retrieved_chunks,
@@ -634,8 +624,9 @@ class HybridRetriever:
             formatted_context=formatted_context,
             confidence_zone=confidence_zone,
             user_role=role,
-            restricted_access_blocked=False,
+            restricted_access_blocked=restricted_access_blocked,
             blocked_doc_ids=blocked_doc_ids,
+            blocked_doc_titles=blocked_doc_titles,
             metadata={
                 "top_rrf_score": retrieved_chunks[0].score if retrieved_chunks else 0.0,
                 "dense_results_count": len(dense_results),
@@ -643,7 +634,9 @@ class HybridRetriever:
                 "threshold": self.confidence_threshold,
                 "high_threshold": self.high_confidence_threshold,
                 "user_role": role,
-                "restricted_access_blocked": False,
+                "restricted_access_blocked": restricted_access_blocked,
                 "blocked_doc_ids": blocked_doc_ids,
+                "blocked_doc_titles": blocked_doc_titles,
+                "restricted_notice": restricted_notice,
             }
         )

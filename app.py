@@ -400,6 +400,7 @@ def append_agent_response(resp: SmartDeskResponse, user_query: str = "") -> None
             "user_role": resp.user_role,
             "restricted_access_blocked": resp.restricted_access_blocked,
             "blocked_doc_ids": resp.blocked_doc_ids,
+            "blocked_doc_titles": resp.blocked_doc_titles,
             "latency_ms": resp.latency_ms,
             "created_ticket": resp.created_ticket,
             "escalation_needed": resp.escalation_needed,
@@ -752,6 +753,14 @@ with tab_chat:
 
             if msg["role"] == "assistant":
                 # Render verified source citation pills
+                # Render transparent restricted-documents notice whenever RBAC filtered out matching docs
+                if msg.get("restricted_access_blocked"):
+                    blocked_names = ", ".join(msg.get("blocked_doc_titles") or msg.get("blocked_doc_ids") or ["Restricted Policy"])
+                    st.info(
+                        f"🔒 **Restricted Documents Filtered:** We found some restricted documents having this information "
+                        f"(**{blocked_names}**), so the answer might not have full information."
+                    )
+
                 sources = msg.get("sources") or []
                 if sources:
                     pills_html = "".join(
@@ -1207,10 +1216,13 @@ with tab_kb:
         st.progress(min(max(res.confidence, 0.0), 1.0))
 
         if res.restricted_access_blocked:
+            blocked_names = ", ".join(res.blocked_doc_titles or res.blocked_doc_ids)
             st.warning(
-                f"🛡️ **Pre-Retrieval RBAC Audit:** Restricted document(s) `{', '.join(res.blocked_doc_ids)}` "
-                f"were withheld BEFORE vector & BM25 scoring for role **`{ROLE_LABELS.get(sandbox_role, sandbox_role)}`**. "
-                "Zero restricted text reached the LLM. Switch role to `HR Staff` or `IT Admin` above to compare!"
+                f"🛡️ **Pre-Retrieval RBAC Filter:** We found some restricted documents having this information "
+                f"(**{blocked_names}**), which were filtered out BEFORE vector & BM25 scoring for role "
+                f"**`{ROLE_LABELS.get(sandbox_role, sandbox_role)}`**, so the answer might not have full information. "
+                "Authorized documents below are still scored normally by the 3-Zone Confidence Gate. "
+                "Switch role to `HR Staff` or `IT Admin` above to compare!"
             )
 
         if res.chunks:

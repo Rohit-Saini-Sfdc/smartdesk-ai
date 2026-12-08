@@ -15,6 +15,7 @@ from typing import Any, Coroutine, Dict, List, Optional, TypeVar
 
 from dotenv import load_dotenv
 from google.adk.agents import Agent
+from google.adk.agents.readonly_context import ReadonlyContext
 from google.adk.events import Event, EventActions
 from google.adk.models.lite_llm import LiteLlm
 from google.adk.runners import Runner
@@ -76,6 +77,7 @@ class SmartDeskResponse:
     user_role: str = "employee"
     restricted_access_blocked: bool = False
     blocked_doc_ids: List[str] = field(default_factory=list)
+    blocked_doc_titles: List[str] = field(default_factory=list)
     escalation_needed: bool = False
     pending_ticket_draft: Optional[Dict[str, Any]] = None
     created_ticket: Optional[Dict[str, Any]] = None
@@ -89,6 +91,24 @@ class SmartDeskResponse:
     total_tokens: int = 0
     estimated_cost_usd: float = 0.0
     cost_breakdown: Dict[str, Any] = field(default_factory=dict)
+
+
+def _dynamic_system_instruction(ctx: ReadonlyContext) -> str:
+    """
+    Inject the current verified SSO role from ADK session state on every turn
+    so role changes in the same conversation ALWAYS trigger a fresh KB search
+    while user chat text can never spoof SSO privileges.
+    """
+    state = getattr(ctx, "state", None) or {}
+    active_role = normalize_user_role(state.get("user_role", "employee"))
+    return (
+        f"{SMARTDESK_SYSTEM_INSTRUCTION}\n\n"
+        "### ACTIVE VERIFIED SSO SESSION CONTEXT\n"
+        f"- **Current Verified SSO Role:** `{active_role}`\n"
+        "- If this Verified SSO Role differs from an earlier turn in the conversation, "
+        "you **MUST** call `search_knowledge_base` (or `check_ticket_status`) fresh instead of "
+        "reusing an earlier refusal or answer from a previous role.\n"
+    )
 
 
 def create_adk_agent(
@@ -121,7 +141,7 @@ def create_adk_agent(
             "Resolves policy questions with Hybrid RAG citations, creates HITL-confirmed "
             "support tickets, and checks live ticket statuses."
         ),
-        instruction=SMARTDESK_SYSTEM_INSTRUCTION,
+        instruction=_dynamic_system_instruction,
         tools=tools_container.get_tools(),
     )
 
@@ -616,6 +636,7 @@ class SmartDeskAgent:
         confidence_zone: Optional[str] = None
         restricted_access_blocked = False
         blocked_doc_ids: List[str] = []
+        blocked_doc_titles: List[str] = []
         escalation_needed = False
         active_role = normalize_user_role(state.get("user_role", "employee"))
 
@@ -627,6 +648,7 @@ class SmartDeskAgent:
             confidence_zone = lr.get("confidence_zone")
             restricted_access_blocked = bool(lr.get("restricted_access_blocked", False))
             blocked_doc_ids = list(lr.get("blocked_doc_ids") or [])
+            blocked_doc_titles = list(lr.get("blocked_doc_titles") or [])
             escalation_needed = bool(lr.get("escalation_needed", False))
 
         final_text = "\n".join(final_text_parts).strip()
@@ -675,6 +697,7 @@ class SmartDeskAgent:
             user_role=active_role,
             restricted_access_blocked=restricted_access_blocked,
             blocked_doc_ids=blocked_doc_ids,
+            blocked_doc_titles=blocked_doc_titles,
             escalation_needed=escalation_needed,
             pending_ticket_draft=state.get("pending_ticket_draft"),
             created_ticket=created_ticket_this_turn,
