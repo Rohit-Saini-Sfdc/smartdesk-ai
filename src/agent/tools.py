@@ -5,8 +5,11 @@ Human-in-the-Loop (HITL) ticket drafting/creation, and live ticket status lookup
 """
 
 import logging
+import os
 import re
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import quote
 
 from google.adk.tools import ToolContext
 
@@ -103,6 +106,127 @@ class SmartDeskTools:
     ):
         self.retriever = retriever or HybridRetriever()
         self.ticketing = ticketing or TicketingService()
+        self._kb_md_root = Path(__file__).resolve().parent.parent.parent / "data" / "knowledge_base" / "markdown"
+        self._kb_md_index: Dict[str, str] = {}
+        self._build_kb_markdown_index()
+
+    def _build_kb_markdown_index(self) -> None:
+        """Map doc_id (e.g. 'IT-07') -> repo-relative markdown path for clickable GitHub KB links."""
+        if not self._kb_md_root.exists():
+            return
+        repo_root = self._kb_md_root.parent.parent.parent
+        for md_file in self._kb_md_root.rglob("*.md"):
+            prefix = md_file.name.split("_", 1)[0].upper()
+            if prefix:
+                rel = md_file.relative_to(repo_root).as_posix()
+                self._kb_md_index[prefix] = rel
+
+    def _resolve_kb_article_link(self, doc_id: str, title: str) -> str:
+        """Return a clickable GitHub Markdown link for a KB policy if available, else bold ID + title."""
+        clean_id = (doc_id or "").strip().upper()
+        rel_path = self._kb_md_index.get(clean_id)
+        if not rel_path:
+            # Refresh once in case a policy was added at runtime
+            self._build_kb_markdown_index()
+            rel_path = self._kb_md_index.get(clean_id)
+
+        label = f"`{clean_id}` — {title}" if title else f"`{clean_id}`"
+        owner = os.getenv("GITHUB_REPO_OWNER", "Rohit-Saini-Sfdc").strip()
+        repo = os.getenv("GITHUB_REPO_NAME", "smartdesk-ai").strip()
+        branch = os.getenv("GITHUB_KB_BRANCH", "main").strip() or "main"
+
+        if rel_path and owner and repo:
+            encoded_rel = quote(rel_path, safe="/")
+            url = f"https://github.com/{owner}/{repo}/blob/{branch}/{encoded_rel}"
+            return f"[{label}]({url})"
+        return label
+
+    def _build_kb_handoff_section(
+        self,
+        tool_context: Optional[ToolContext],
+        title: str,
+        description: str,
+    ) -> str:
+        """
+        Build a structured Markdown KB handoff block with clickable KB article links,
+        confidence scores, and any RBAC-filtered document notices for IT/HR technicians.
+        Falls back to a live read-only retrieval if the agent skipped search_knowledge_base.
+        """
+        lr: Optional[Dict[str, Any]] = None
+        user_role = "employee"
+        if tool_context is not None:
+            user_role = normalize_user_role(tool_context.state.get("user_role", "employee"))
+            lr = tool_context.state.get("last_retrieval")
+
+        if not lr and self.retriever is not None:
+            fallback_query = f"{title} {description}".strip()
+            if fallback_query:
+                try:
+                    res = self.retriever.retrieve(query=fallback_query, top_n=3, user_role=user_role)
+                    sources = [
+                        {
+                            "doc_id": c.doc_id,
+                            "title": c.title,
+                            "domain": c.domain,
+                            "dense_cosine_score": c.dense_score,
+                            "sparse_bm25_score": c.sparse_score,
+                        }
+                        for c in res.chunks
+                    ]
+                    lr = {
+                        "query": fallback_query[:180],
+                        "confidence": round(res.confidence, 4),
+                        "confidence_zone": res.confidence_zone,
+                        "user_role": user_role,
+                        "sources": sources,
+                        "restricted_access_blocked": res.restricted_access_blocked,
+                        "blocked_doc_titles": list(getattr(res, "blocked_doc_titles", None) or []),
+                        "blocked_doc_ids": list(getattr(res, "blocked_doc_ids", None) or []),
+                    }
+                except Exception as exc:
+                    logger.warning("Fallback KB retrieval for ticket handoff failed: %s", exc)
+
+        if not lr:
+            return ""
+
+        query_txt = str(lr.get("query", "")).strip()
+        zone = lr.get("confidence_zone", "low")
+        conf_pct = f"{float(lr.get('confidence', 0.0)):.1%}"
+        role_used = lr.get("user_role", user_role)
+
+        lines = [
+            "### KB Search Context (Checked Before Escalation)",
+            f"- **Query Checked:** `{query_txt}`",
+            f"- **Confidence & Gate:** `{conf_pct}` (`{zone}` · Role: `{role_used}`)",
+        ]
+
+        sources = (lr.get("sources") or [])[:3]
+        if sources:
+            lines.append("- **Related Authorized KB Articles Checked:**")
+            for src in sources:
+                doc_id = src.get("doc_id", "")
+                doc_title = src.get("title", "")
+                domain = src.get("domain", "")
+                dense_s = src.get("dense_cosine_score")
+                bm25_s = src.get("sparse_bm25_score")
+                score_bits = []
+                if domain:
+                    score_bits.append(domain)
+                if dense_s is not None:
+                    score_bits.append(f"Dense: {float(dense_s):.3f}")
+                if bm25_s is not None:
+                    score_bits.append(f"BM25: {float(bm25_s):.2f}")
+                suffix = f" *({' · '.join(score_bits)})*" if score_bits else ""
+                lines.append(f"  - {self._resolve_kb_article_link(doc_id, doc_title)}{suffix}")
+        else:
+            lines.append("- **Related Authorized KB Articles Checked:** None above threshold")
+
+        if lr.get("restricted_access_blocked"):
+            blocked_names = ", ".join(lr.get("blocked_doc_titles") or lr.get("blocked_doc_ids") or [])
+            if blocked_names:
+                lines.append(f"- **Restricted Policies Filtered (RBAC):** {blocked_names}")
+
+        return "\n".join(lines)
 
     def get_tools(self) -> List[Callable]:
         """Return list of bound tool methods for Google ADK Agent registration."""
@@ -306,21 +430,17 @@ class SmartDeskTools:
         norm_category = normalize_category(category)
         norm_priority = normalize_priority(priority)
 
-        # Auto-attach prior KB search context so IT/HR technicians see what SmartDesk already checked
-        search_context_note = ""
-        if tool_context is not None and tool_context.state.get("last_retrieval"):
-            lr = tool_context.state["last_retrieval"]
-            top_ids = ", ".join(s.get("doc_id", "") for s in (lr.get("sources") or [])[:3]) or "None"
-            zone = lr.get("confidence_zone", "low")
-            conf_pct = f"{float(lr.get('confidence', 0.0)):.1%}"
-            search_context_note = (
-                f"KB Search Checked: \"{lr.get('query', '')}\" "
-                f"(Confidence: {conf_pct} [{zone}] | Top Authorized Policies: {top_ids})"
-            )
+        # Auto-attach rich KB search context (with clickable KB article links & scores)
+        # so IT/HR technicians immediately see which policies SmartDesk already checked.
+        search_context_md = self._build_kb_handoff_section(
+            tool_context=tool_context,
+            title=title,
+            description=description,
+        )
 
         clean_desc = description.strip()
-        if search_context_note and "KB Search Checked:" not in clean_desc:
-            clean_desc = f"{clean_desc}\n\n---\n[{search_context_note}]"
+        if search_context_md and "KB Search Context" not in clean_desc:
+            clean_desc = f"{clean_desc}\n\n---\n{search_context_md}"
 
         draft = {
             "employee_email": resolved_email,
@@ -329,7 +449,7 @@ class SmartDeskTools:
             "category": norm_category,
             "priority": norm_priority,
             "sla_guidance": SLA_GUIDANCE.get(norm_priority, SLA_GUIDANCE["Medium"]),
-            "search_context": search_context_note,
+            "search_context": search_context_md,
         }
 
         if tool_context is not None:
@@ -412,10 +532,27 @@ class SmartDeskTools:
                 ),
             }
 
+        # Always preserve / attach rich KB Search Context (clickable KB article links & scores)
+        # even if the LLM shortened `description` when calling create_support_ticket.
+        final_desc = description.strip()
+        if "KB Search Context" not in final_desc:
+            pending_ctx = ""
+            if tool_context is not None:
+                pending_draft = tool_context.state.get("pending_ticket_draft") or {}
+                pending_ctx = str(pending_draft.get("search_context") or "").strip()
+            if not pending_ctx:
+                pending_ctx = self._build_kb_handoff_section(
+                    tool_context=tool_context,
+                    title=title,
+                    description=final_desc,
+                )
+            if pending_ctx:
+                final_desc = f"{final_desc}\n\n---\n{pending_ctx}"
+
         req = TicketCreateRequest(
             employee_email=resolved_email,
             title=title.strip(),
-            description=description.strip(),
+            description=final_desc,
             category=norm_category,
             priority=norm_priority,
         )

@@ -225,8 +225,24 @@ def test_draft_support_ticket_auto_attaches_search_context_and_editable_hitl(sha
             priority="High",
         )
         assert draft_res["status"] == "awaiting_confirmation"
-        assert "KB Search Checked:" in draft_res["draft"]["description"]
+        assert "KB Search Context" in draft_res["draft"]["description"]
         assert "My laptop screen is flickering constantly" in draft_res["draft"]["search_context"]
+        assert "https://github.com/" in draft_res["draft"]["description"]
+        assert "/data/knowledge_base/markdown/" in draft_res["draft"]["description"]
+
+        # 2b. Creating the ticket with a shortened LLM description STILL preserves KB links & details
+        created_res = tools.create_support_ticket(
+            tool_context=ctx,
+            title="Flickering laptop screen",
+            description="Shortened LLM summary without footer.",
+            category="IT Support",
+            priority="High",
+            user_confirmed=True,
+        )
+        assert created_res["status"] == "created"
+        assert "KB Search Context" in created_res["description"]
+        assert "https://github.com/" in created_res["description"]
+        assert "/data/knowledge_base/markdown/" in created_res["description"]
 
         # 3. Inline-editable confirm updates pending draft in ADK session state before chatting
         agent = SmartDeskAgent(retriever=shared_retriever, ticketing=ticketing)
