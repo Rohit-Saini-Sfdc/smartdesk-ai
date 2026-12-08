@@ -3,6 +3,7 @@
 - **Document ID**: `IT-12`
 - **Domain**: IT Support
 - **Category**: Hardware & Equipment
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: home office stipend, wfh equipment, monitor allowance, ergonomic accessories
 
 ## Policy & Procedure Details

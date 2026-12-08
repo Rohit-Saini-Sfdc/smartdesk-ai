@@ -51,6 +51,8 @@ def generate_markdown_docs():
         filepath = domain_dir / filename
 
         keywords_str = ", ".join(entry.get("keywords", []))
+        allowed_roles = entry.get("allowed_roles") or ["employee", "hr_staff", "it_admin"]
+        roles_str = ", ".join(allowed_roles)
         sample_questions_md = "\n".join(f"- *{q}*" for q in entry.get("sample_questions", []))
 
         md_content = f"""# {entry['title']}
@@ -58,6 +60,7 @@ def generate_markdown_docs():
 - **Document ID**: `{entry['id']}`
 - **Domain**: {entry['domain']}
 - **Category**: {entry['category']}
+- **Allowed Roles**: `{roles_str}`
 - **Keywords**: {keywords_str}
 
 ## Policy & Procedure Details

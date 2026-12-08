@@ -3,6 +3,7 @@
 - **Document ID**: `IT-06`
 - **Domain**: IT Support
 - **Category**: Email & Communication
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: email setup, mobile email, gmail app, work profile, outlook mobile
 
 ## Policy & Procedure Details

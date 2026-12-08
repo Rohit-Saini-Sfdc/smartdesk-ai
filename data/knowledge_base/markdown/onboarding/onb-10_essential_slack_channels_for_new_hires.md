@@ -3,6 +3,7 @@
 - **Document ID**: `ONB-10`
 - **Domain**: Onboarding
 - **Category**: Communication & Channels
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: slack channels, important channels, where to ask questions, welcome channel
 
 ## Policy & Procedure Details

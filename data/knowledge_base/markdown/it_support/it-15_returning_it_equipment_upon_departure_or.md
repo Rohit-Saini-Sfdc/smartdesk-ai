@@ -3,6 +3,7 @@
 - **Document ID**: `IT-15`
 - **Domain**: IT Support
 - **Category**: Hardware & Equipment
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: return laptop, offboarding equipment, it return label, send back laptop
 
 ## Policy & Procedure Details

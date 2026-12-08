@@ -3,6 +3,7 @@
 - **Document ID**: `IT-07`
 - **Domain**: IT Support
 - **Category**: Hardware & Equipment
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: laptop refresh, hardware upgrade, macbook refresh, laptop replacement cycle
 
 ## Policy & Procedure Details

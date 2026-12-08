@@ -3,6 +3,7 @@
 - **Document ID**: `IT-11`
 - **Domain**: IT Support
 - **Category**: Data Management & Storage
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: google drive storage, onedrive, storage limit, backup laptop
 
 ## Policy & Procedure Details

@@ -3,6 +3,7 @@
 - **Document ID**: `PAY-08`
 - **Domain**: Payroll & Compensation
 - **Category**: Commuter & Transit
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: commuter benefits, transit pass, parking subsidy, pre-tax transit
 
 ## Policy & Procedure Details

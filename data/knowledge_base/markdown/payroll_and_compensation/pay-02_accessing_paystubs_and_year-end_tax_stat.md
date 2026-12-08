@@ -3,6 +3,7 @@
 - **Document ID**: `PAY-02`
 - **Domain**: Payroll & Compensation
 - **Category**: Statements & Taxes
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: paystub, w-2, form 16, view payslip, tax statement download
 
 ## Policy & Procedure Details

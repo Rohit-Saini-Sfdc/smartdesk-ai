@@ -3,6 +3,7 @@
 - **Document ID**: `HR-13`
 - **Domain**: HR Policies
 - **Category**: Learning & Development
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: education assistance, tuition reimbursement, certification reimbursement, learning stipend, udemy
 
 ## Policy & Procedure Details

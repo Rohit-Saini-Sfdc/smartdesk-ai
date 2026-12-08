@@ -22,6 +22,76 @@ from rank_bm25 import BM25Okapi
 load_dotenv()
 logger = logging.getLogger(__name__)
 
+VALID_ROLES = ("employee", "hr_staff", "it_admin")
+ROLE_LABELS: Dict[str, str] = {
+    "employee": "Employee (Standard)",
+    "hr_staff": "HR Staff (People Ops)",
+    "it_admin": "IT Admin (Privileged)",
+}
+
+
+def normalize_user_role(role: Optional[str]) -> str:
+    """Normalize any user role string to a valid canonical role (least-privilege default: 'employee')."""
+    clean = (role or "employee").strip().lower().replace(" ", "_")
+    if clean in VALID_ROLES:
+        return clean
+    return "employee"
+
+
+def normalize_allowed_roles(raw_roles: Optional[List[str]]) -> List[str]:
+    """Normalize a document's allowed_roles list; defaults to all roles for general policies."""
+    if not raw_roles:
+        return list(VALID_ROLES)
+    valid = [r for r in (normalize_user_role(x) for x in raw_roles) if r in VALID_ROLES]
+    # Deduplicate preserving canonical order
+    ordered = [r for r in VALID_ROLES if r in valid]
+    return ordered or list(VALID_ROLES)
+
+
+def _chunk_chroma_metadata(chunk: Dict[str, Any]) -> Dict[str, Any]:
+    """Build ChromaDB metadata including boolean role pre-filter flags for zero-leak RBAC."""
+    allowed = normalize_allowed_roles(chunk.get("allowed_roles"))
+    is_restricted = set(allowed) != set(VALID_ROLES)
+    return {
+        "doc_id": chunk["doc_id"],
+        "domain": chunk["domain"],
+        "category": chunk["category"],
+        "title": chunk["title"],
+        "type": chunk["type"],
+        "allowed_roles": ",".join(allowed),
+        "is_restricted": is_restricted,
+        "role_employee": "employee" in allowed,
+        "role_hr_staff": "hr_staff" in allowed,
+        "role_it_admin": "it_admin" in allowed,
+    }
+
+
+def _build_bm25_payload(all_chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Build both the full BM25 index (for compatibility) and isolated per-role BM25 indexes
+    so even BM25 IDF statistics come exclusively from documents the caller is authorized to see.
+    """
+    full_corpus = [simple_tokenize(c["text"]) for c in all_chunks]
+    full_model = BM25Okapi(full_corpus) if full_corpus else None
+
+    role_indexes: Dict[str, Dict[str, Any]] = {}
+    for role in VALID_ROLES:
+        role_chunks = [
+            c for c in all_chunks
+            if role in normalize_allowed_roles(c.get("allowed_roles"))
+        ]
+        role_corpus = [simple_tokenize(c["text"]) for c in role_chunks]
+        role_indexes[role] = {
+            "bm25_model": BM25Okapi(role_corpus) if role_corpus else None,
+            "chunks": role_chunks,
+        }
+
+    return {
+        "bm25_model": full_model,
+        "chunks": all_chunks,
+        "role_indexes": role_indexes,
+    }
+
 
 def stem_word(w: str) -> str:
     """Lightweight suffix stemmer for common English plurals and inflections."""
@@ -141,6 +211,8 @@ class KnowledgeBaseIndexer:
         category = entry["category"]
         keywords = ", ".join(entry.get("keywords", []))
         content = entry["content"]
+        allowed_roles = normalize_allowed_roles(entry.get("allowed_roles"))
+        is_restricted = set(allowed_roles) != set(VALID_ROLES)
         sample_questions = "\n".join(f"- {q}" for q in entry.get("sample_questions", []))
 
         # Chunk 1: Primary policy text (split if long)
@@ -153,7 +225,9 @@ class KnowledgeBaseIndexer:
                 "category": category,
                 "title": title,
                 "text": chunk_text,
-                "type": "policy_body"
+                "type": "policy_body",
+                "allowed_roles": allowed_roles,
+                "is_restricted": is_restricted,
             })
         else:
             # Sliding window chunking
@@ -176,7 +250,9 @@ class KnowledgeBaseIndexer:
                     "category": category,
                     "title": title,
                     "text": chunk_text,
-                    "type": "policy_body"
+                    "type": "policy_body",
+                    "allowed_roles": allowed_roles,
+                    "is_restricted": is_restricted,
                 })
                 idx += 1
                 start = end - overlap_chars if end < len(content) else end
@@ -196,7 +272,9 @@ class KnowledgeBaseIndexer:
             "category": category,
             "title": title,
             "text": faq_text,
-            "type": "faq_keywords"
+            "type": "faq_keywords",
+            "allowed_roles": allowed_roles,
+            "is_restricted": is_restricted,
         })
 
         return chunks
@@ -218,16 +296,7 @@ class KnowledgeBaseIndexer:
         # 1. Index into ChromaDB
         ids = [c["chunk_id"] for c in all_chunks]
         texts = [c["text"] for c in all_chunks]
-        metadatas = [
-            {
-                "doc_id": c["doc_id"],
-                "domain": c["domain"],
-                "category": c["category"],
-                "title": c["title"],
-                "type": c["type"]
-            }
-            for c in all_chunks
-        ]
+        metadatas = [_chunk_chroma_metadata(c) for c in all_chunks]
 
         # Generate embeddings in batches of 50
         batch_size = 50
@@ -246,18 +315,11 @@ class KnowledgeBaseIndexer:
         )
         logger.info(f"Indexed {len(ids)} chunks into ChromaDB collection '{self.collection_name}'.")
 
-        # 2. Build BM25 Sparse Index
-        tokenized_corpus = [simple_tokenize(c["text"]) for c in all_chunks]
-        bm25_model = BM25Okapi(tokenized_corpus)
-
-        # Save BM25 artifact
-        bm25_data = {
-            "bm25_model": bm25_model,
-            "chunks": all_chunks
-        }
+        # 2. Build BM25 Sparse Indexes (full + isolated per-role indexes)
+        bm25_data = _build_bm25_payload(all_chunks)
         with open(self.bm25_path, "wb") as f:
             pickle.dump(bm25_data, f)
-        logger.info(f"Serialized BM25 index to {self.bm25_path}")
+        logger.info(f"Serialized BM25 + per-role RBAC indexes to {self.bm25_path}")
 
         return len(documents), len(all_chunks)
 
@@ -301,16 +363,7 @@ class KnowledgeBaseIndexer:
         new_chunks = self.chunk_document(entry)
         ids = [c["chunk_id"] for c in new_chunks]
         texts = [c["text"] for c in new_chunks]
-        metadatas = [
-            {
-                "doc_id": c["doc_id"],
-                "domain": c["domain"],
-                "category": c["category"],
-                "title": c["title"],
-                "type": c["type"],
-            }
-            for c in new_chunks
-        ]
+        metadatas = [_chunk_chroma_metadata(c) for c in new_chunks]
         embeddings = self.get_embeddings(texts)
         self.collection.upsert(
             ids=ids,
@@ -319,14 +372,13 @@ class KnowledgeBaseIndexer:
             metadatas=metadatas,
         )
 
-        # 4. Rebuild fast in-memory BM25 corpus for exact IDF weights across all policies
+        # 4. Rebuild fast in-memory BM25 + isolated per-role indexes for exact IDF weights
         all_chunks: List[Dict[str, Any]] = []
         for doc in updated_docs:
             all_chunks.extend(self.chunk_document(doc))
-        tokenized_corpus = [simple_tokenize(c["text"]) for c in all_chunks]
-        bm25_model = BM25Okapi(tokenized_corpus)
+        bm25_data = _build_bm25_payload(all_chunks)
         with open(self.bm25_path, "wb") as f:
-            pickle.dump({"bm25_model": bm25_model, "chunks": all_chunks}, f)
+            pickle.dump(bm25_data, f)
 
         elapsed_ms = round((time.perf_counter() - start_time) * 1000, 1)
         logger.info(

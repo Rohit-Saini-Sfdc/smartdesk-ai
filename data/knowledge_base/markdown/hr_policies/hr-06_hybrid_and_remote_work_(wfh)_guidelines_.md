@@ -3,6 +3,7 @@
 - **Document ID**: `HR-06`
 - **Domain**: HR Policies
 - **Category**: Workplace Flexibility
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: wfh policy, hybrid work, work from home, remote work rules, core hours
 
 ## Policy & Procedure Details

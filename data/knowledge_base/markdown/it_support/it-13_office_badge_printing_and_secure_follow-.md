@@ -3,6 +3,7 @@
 - **Document ID**: `IT-13`
 - **Domain**: IT Support
 - **Category**: Office Infrastructure
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: printing, badge printing, follow me print, papercut printer
 
 ## Policy & Procedure Details

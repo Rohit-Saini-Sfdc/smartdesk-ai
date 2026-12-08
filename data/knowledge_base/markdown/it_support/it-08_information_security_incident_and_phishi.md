@@ -3,6 +3,7 @@
 - **Document ID**: `IT-08`
 - **Domain**: IT Support
 - **Category**: Security & Compliance
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: phishing, suspicious email, report security, security incident, compromised
 
 ## Policy & Procedure Details

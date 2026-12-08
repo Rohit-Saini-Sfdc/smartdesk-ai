@@ -3,6 +3,7 @@
 - **Document ID**: `IT-03`
 - **Domain**: IT Support
 - **Category**: Software Provisioning
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: software request, license, figma, jetbrains, adobe, request software
 
 ## Policy & Procedure Details

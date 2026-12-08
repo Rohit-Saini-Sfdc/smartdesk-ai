@@ -939,5 +939,74 @@
       "What does the relocation package cover?",
       "Is there a repayment clawback clause for relocation assistance?"
     ]
+  },
+  {
+    "id": "HR-16",
+    "domain": "HR Policies",
+    "category": "Compensation & Pay Bands (Restricted)",
+    "title": "2026 Engineering & Corporate Compensation Salary Bands",
+    "allowed_roles": [
+      "hr_staff"
+    ],
+    "keywords": [
+      "salary bands",
+      "compensation bands",
+      "pay ranges",
+      "senior software engineer salary",
+      "staff engineer compensation",
+      "leveling pay scale"
+    ],
+    "content": "CONFIDENTIAL — HR & PEOPLE OPERATIONS ONLY. NovaTech Solutions 2026 US base salary bands and annual target equity grants by engineering and corporate job level: L4 Software Engineer ($145,000–$175,000 base, 10% target bonus, $40,000 RSU/yr); L5 Senior Software Engineer ($185,000–$225,000 base, 15% target bonus, $75,000 RSU/yr); L6 Staff Software Engineer ($230,000–$275,000 base, 20% target bonus, $120,000 RSU/yr); L5 Senior Product Manager ($180,000–$220,000 base, 15% target bonus, $65,000 RSU/yr). Offers above the 75th percentile of any band require VP of People and CFO sign-off. Individual employees seeking compensation reviews must open an HR ticket with their People Partner.",
+    "sample_questions": [
+      "What are the 2026 salary bands for a Senior Software Engineer?",
+      "What is the L6 Staff Software Engineer compensation range and RSU target?",
+      "Who must approve an offer above the 75th percentile of a salary band?"
+    ]
+  },
+  {
+    "id": "HR-17",
+    "domain": "HR Policies",
+    "category": "Employee Relations (Restricted)",
+    "title": "Performance Improvement Plan (PIP) and Involuntary Termination Playbook",
+    "allowed_roles": [
+      "hr_staff"
+    ],
+    "keywords": [
+      "performance improvement plan",
+      "pip process",
+      "involuntary termination",
+      "termination runbook",
+      "severance approval",
+      "hrbp termination checklist"
+    ],
+    "content": "CONFIDENTIAL — HR & PEOPLE OPERATIONS ONLY. Any formal Performance Improvement Plan (PIP) must run for a minimum of 30 calendar days (60 days for employees with 2+ years tenure) with documented weekly written milestones co-signed by the assigned HR Business Partner (HRBP) and Employment Legal. Involuntary terminations require: (1) Legal sign-off 72 hours prior, (2) IT Security offboarding ticket submitted 24 hours in advance for synchronized Okta SSO and physical badge revocation at the exact meeting start time, and (3) standard severance calculation of 2 weeks base pay per completed year of service (minimum 4 weeks) contingent on a signed release agreement.",
+    "sample_questions": [
+      "What is the required duration and approval workflow for a Performance Improvement Plan (PIP)?",
+      "What are the HRBP steps and notice timelines for an involuntary termination?",
+      "How many hours before termination must IT Security receive the Okta revocation ticket?"
+    ]
+  },
+  {
+    "id": "IT-16",
+    "domain": "IT Support",
+    "category": "Privileged Access & Security (Restricted)",
+    "title": "Production Break-Glass Admin & Emergency Recovery Runbook",
+    "allowed_roles": [
+      "it_admin"
+    ],
+    "keywords": [
+      "break-glass admin",
+      "emergency okta super admin",
+      "pam vault rotation",
+      "incident commander bridge",
+      "privileged admin runbook",
+      "root recovery procedure"
+    ],
+    "content": "CONFIDENTIAL — IT ADMINISTRATORS & SECOPS ONLY. Emergency break-glass access to production Okta Super Admin or AWS Organization Root accounts is governed by dual-custody Privileged Access Management (CyberArk PAM Vault). Activation requires: (1) an active SEV-1 incident ticket opened by the on-call Incident Commander, (2) simultaneous YubiKey hardware MFA approval from two Tier-3 IT Admins on the #secops-breakglass bridge, and (3) time-bound session leases capped at 2 hours maximum. All break-glass credentials auto-rotate within 15 minutes of session check-in and generate immutable SIEM audit logs reviewed by the CISO within 24 hours.",
+    "sample_questions": [
+      "What is the dual-custody procedure for emergency break-glass Okta Super Admin access?",
+      "How long is a break-glass privileged session lease valid before auto-rotation?",
+      "Who reviews immutable SIEM audit logs after a break-glass incident?"
+    ]
   }
 ]

@@ -3,6 +3,7 @@
 - **Document ID**: `HR-08`
 - **Domain**: HR Policies
 - **Category**: Ethics & Conduct
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: code of conduct, conflict of interest, outside employment, moonlighting, gifts policy
 
 ## Policy & Procedure Details

@@ -12,6 +12,7 @@ from google.adk.tools import ToolContext
 
 from src.agent.prompts import SLA_GUIDANCE
 from src.rag.hybrid_retriever import HybridRetriever
+from src.rag.indexer import normalize_user_role
 from src.ticketing.models import (
     TicketCategory,
     TicketCreateRequest,
@@ -134,7 +135,12 @@ class SmartDeskTools:
             Dictionary with retrieval status, confidence score, escalation flag,
             verified source citations, and full parent policy text context.
         """
-        result = self.retriever.retrieve(query=query, top_n=top_k)
+        # Enforce pre-retrieval RBAC strictly from session/SSO state (NEVER from user chat text)
+        user_role = "employee"
+        if tool_context is not None:
+            user_role = normalize_user_role(tool_context.state.get("user_role", "employee"))
+
+        result = self.retriever.retrieve(query=query, top_n=top_k, user_role=user_role)
 
         # Deduplicate sources by doc_id while preserving highest score
         sources: List[Dict[str, Any]] = []
@@ -158,10 +164,23 @@ class SmartDeskTools:
                     }
                 )
 
+        if result.restricted_access_blocked:
+            status_val = "access_restricted"
+        elif result.escalation_needed:
+            status_val = "escalation_needed"
+        elif result.confidence_zone == "borderline":
+            status_val = "borderline_match"
+        else:
+            status_val = "found"
+
         retrieval_record = {
             "query": query,
-            "status": "escalation_needed" if result.escalation_needed else "found",
+            "status": status_val,
             "confidence": round(result.confidence, 4),
+            "confidence_zone": result.confidence_zone,
+            "user_role": user_role,
+            "restricted_access_blocked": result.restricted_access_blocked,
+            "blocked_doc_ids": list(result.blocked_doc_ids),
             "escalation_needed": result.escalation_needed,
             "suggested_action": result.suggested_action,
             "suggested_category": result.suggested_category,
@@ -170,14 +189,32 @@ class SmartDeskTools:
             "metadata": result.metadata,
         }
 
-        # Persist into ADK session state for UI citation badges and evaluation
+        # Persist into ADK session state for UI citation badges, ticket handoff context, and evaluation
         if tool_context is not None:
             tool_context.state["last_retrieval"] = retrieval_record
+
+        if result.restricted_access_blocked:
+            return {
+                "status": "access_restricted",
+                "confidence": round(result.confidence, 4),
+                "confidence_zone": "restricted_blocked",
+                "user_role": user_role,
+                "restricted_access_blocked": True,
+                "blocked_doc_ids": list(result.blocked_doc_ids),
+                "escalation_needed": True,
+                "suggested_action": "escalate_to_ticket",
+                "suggested_category": normalize_category(result.suggested_category),
+                "sources": [],
+                "context": result.formatted_context,
+            }
 
         if result.escalation_needed:
             return {
                 "status": "escalation_needed",
                 "confidence": round(result.confidence, 4),
+                "confidence_zone": "low",
+                "user_role": user_role,
+                "restricted_access_blocked": False,
                 "escalation_needed": True,
                 "suggested_action": "escalate_to_ticket",
                 "suggested_category": normalize_category(result.suggested_category),
@@ -190,9 +227,32 @@ class SmartDeskTools:
                 ),
             }
 
+        if result.confidence_zone == "borderline":
+            return {
+                "status": "borderline_match",
+                "confidence": round(result.confidence, 4),
+                "confidence_zone": "borderline",
+                "user_role": user_role,
+                "restricted_access_blocked": False,
+                "escalation_needed": False,
+                "suggested_action": "answer_with_ticket_offer",
+                "suggested_category": result.suggested_category,
+                "sources": sources,
+                "context": (
+                    f"{result.formatted_context}\n\n"
+                    "[GATE NOTE — BORDERLINE CONFIDENCE]: This is the closest related policy, "
+                    "but confidence is moderate. Present what is covered with its [Source: ...] "
+                    "citation AND proactively offer to open a support ticket if the employee's "
+                    "specific question isn't fully answered."
+                ),
+            }
+
         return {
             "status": "found",
             "confidence": round(result.confidence, 4),
+            "confidence_zone": "high",
+            "user_role": user_role,
+            "restricted_access_blocked": False,
             "escalation_needed": False,
             "suggested_action": "answer",
             "suggested_category": result.suggested_category,
@@ -240,13 +300,30 @@ class SmartDeskTools:
         norm_category = normalize_category(category)
         norm_priority = normalize_priority(priority)
 
+        # Auto-attach prior KB search context so IT/HR technicians see what SmartDesk already checked
+        search_context_note = ""
+        if tool_context is not None and tool_context.state.get("last_retrieval"):
+            lr = tool_context.state["last_retrieval"]
+            top_ids = ", ".join(s.get("doc_id", "") for s in (lr.get("sources") or [])[:3]) or "None"
+            zone = lr.get("confidence_zone", "low")
+            conf_pct = f"{float(lr.get('confidence', 0.0)):.1%}"
+            search_context_note = (
+                f"KB Search Checked: \"{lr.get('query', '')}\" "
+                f"(Confidence: {conf_pct} [{zone}] | Top Authorized Policies: {top_ids})"
+            )
+
+        clean_desc = description.strip()
+        if search_context_note and "KB Search Checked:" not in clean_desc:
+            clean_desc = f"{clean_desc}\n\n---\n[{search_context_note}]"
+
         draft = {
             "employee_email": resolved_email,
             "title": title.strip(),
-            "description": description.strip(),
+            "description": clean_desc,
             "category": norm_category,
             "priority": norm_priority,
             "sla_guidance": SLA_GUIDANCE.get(norm_priority, SLA_GUIDANCE["Medium"]),
+            "search_context": search_context_note,
         }
 
         if tool_context is not None:
@@ -372,16 +449,41 @@ class SmartDeskTools:
         """
         clean_id = (ticket_id or "").strip()
         resolved_email = (employee_email or "").strip().lower()
+        user_role = "employee"
+        if tool_context is not None:
+            user_role = normalize_user_role(tool_context.state.get("user_role", "employee"))
 
         if resolved_email and is_valid_email(resolved_email) and tool_context is not None:
             tool_context.state["employee_email"] = resolved_email
         elif not resolved_email and tool_context is not None:
             resolved_email = str(tool_context.state.get("employee_email", "")).strip().lower()
 
-        # Priority 1: Lookup by explicit ticket ID
+        is_privileged_ops = user_role in ("hr_staff", "it_admin")
+
+        # Priority 1: Lookup by explicit ticket ID (with strict ownership privacy check for standard employees)
         if clean_id:
+            if not is_privileged_ops and not is_valid_email(resolved_email):
+                return {
+                    "status": "email_required",
+                    "count": 0,
+                    "tickets": [],
+                    "message": (
+                        "For privacy and security, please confirm your NovaTech corporate email address "
+                        f"before I look up ticket '{clean_id}'."
+                    ),
+                }
             ticket = self.ticketing.get_ticket_by_id(clean_id)
             if ticket:
+                if not is_privileged_ops and ticket.employee_email.strip().lower() != resolved_email:
+                    return {
+                        "status": "access_denied",
+                        "count": 0,
+                        "tickets": [],
+                        "message": (
+                            f"For privacy and security, ticket '{clean_id}' cannot be displayed because it is "
+                            "not associated with your corporate email address. Employees may only view their own tickets."
+                        ),
+                    }
                 if tool_context is not None and not tool_context.state.get("employee_email"):
                     tool_context.state["employee_email"] = ticket.employee_email
                 return {
@@ -445,14 +547,34 @@ class SmartDeskTools:
         """
         clean_id = (ticket_id or "").strip()
         resolved_email = (employee_email or "").strip().lower()
+        user_role = "employee"
+        if tool_context is not None:
+            user_role = normalize_user_role(tool_context.state.get("user_role", "employee"))
         if not resolved_email and tool_context is not None:
-            resolved_email = str(tool_context.state.get("employee_email", "Employee")).strip()
+            resolved_email = str(tool_context.state.get("employee_email", "")).strip().lower()
 
         if not clean_id or not comment.strip():
             return {
                 "status": "error",
                 "message": "Both ticket_id and comment text are required.",
             }
+
+        is_privileged_ops = user_role in ("hr_staff", "it_admin")
+        if not is_privileged_ops:
+            existing = self.ticketing.get_ticket_by_id(clean_id)
+            if existing is None:
+                return {
+                    "status": "not_found",
+                    "message": f"Could not find ticket '{clean_id}' to add a comment.",
+                }
+            if not is_valid_email(resolved_email) or existing.employee_email.strip().lower() != resolved_email:
+                return {
+                    "status": "access_denied",
+                    "message": (
+                        f"For privacy and security, you can only add comments to tickets associated with "
+                        "your own corporate email address."
+                    ),
+                }
 
         success = self.ticketing.add_comment(
             ticket_id=clean_id,

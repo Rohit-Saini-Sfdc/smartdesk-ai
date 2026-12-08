@@ -3,6 +3,7 @@
 - **Document ID**: `PAY-04`
 - **Domain**: Payroll & Compensation
 - **Category**: Retirement & Savings
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: 401k, retirement plan, company match, fidelity 401k, pension
 
 ## Policy & Procedure Details

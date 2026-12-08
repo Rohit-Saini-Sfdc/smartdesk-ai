@@ -3,6 +3,7 @@
 - **Document ID**: `IT-10`
 - **Domain**: IT Support
 - **Category**: Collaboration Tools
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: slack guidelines, zoom enterprise, slack channels, zoom recording
 
 ## Policy & Procedure Details

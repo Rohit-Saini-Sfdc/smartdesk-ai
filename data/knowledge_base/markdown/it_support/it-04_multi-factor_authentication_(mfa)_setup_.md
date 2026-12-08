@@ -3,6 +3,7 @@
 - **Document ID**: `IT-04`
 - **Domain**: IT Support
 - **Category**: Account Access & Authentication
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: mfa, duo push, two factor, new phone mfa, transfer duo
 
 ## Policy & Procedure Details

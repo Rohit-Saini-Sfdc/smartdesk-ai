@@ -3,6 +3,7 @@
 - **Document ID**: `HR-05`
 - **Domain**: HR Policies
 - **Category**: Time Off & Leave
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: bereavement leave, funeral leave, compassionate leave, death in family
 
 ## Policy & Procedure Details

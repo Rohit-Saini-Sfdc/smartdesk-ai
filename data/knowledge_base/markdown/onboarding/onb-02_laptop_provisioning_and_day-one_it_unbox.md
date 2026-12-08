@@ -3,6 +3,7 @@
 - **Document ID**: `ONB-02`
 - **Domain**: Onboarding
 - **Category**: Equipment & Logistics
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: laptop delivery, onboarding laptop, first time setup, laptop arrival
 
 ## Policy & Procedure Details

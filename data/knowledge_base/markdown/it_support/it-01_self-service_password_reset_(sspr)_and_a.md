@@ -3,6 +3,7 @@
 - **Document ID**: `IT-01`
 - **Domain**: IT Support
 - **Category**: Account Access & Authentication
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: password reset, forgot password, unlock account, sspr, okta reset
 
 ## Policy & Procedure Details

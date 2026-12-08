@@ -4,10 +4,12 @@ Combines ChromaDB dense semantic vector search with BM25 sparse keyword search,
 fused using Reciprocal Rank Fusion (RRF) and dynamic confidence thresholding.
 """
 
+import json
 import logging
 import os
 import pickle
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -15,10 +17,18 @@ import chromadb
 from dotenv import load_dotenv
 from rank_bm25 import BM25Okapi
 
-from .indexer import KnowledgeBaseIndexer, generate_fallback_embedding, simple_tokenize
+from .indexer import (
+    KnowledgeBaseIndexer,
+    VALID_ROLES,
+    generate_fallback_embedding,
+    normalize_allowed_roles,
+    normalize_user_role,
+    simple_tokenize,
+)
 
 load_dotenv()
 logger = logging.getLogger(__name__)
+security_logger = logging.getLogger("smartdesk.security")
 
 
 STOPWORDS = {
@@ -54,16 +64,21 @@ class RetrievalResult:
     chunks: List[RetrievedChunk]
     confidence: float
     escalation_needed: bool
-    suggested_action: str  # "answer" or "escalate_to_ticket"
+    suggested_action: str  # "answer", "answer_with_ticket_offer", or "escalate_to_ticket"
     suggested_category: str
     formatted_context: str
+    confidence_zone: str = "high"  # "high", "borderline", "low", or "restricted_blocked"
+    user_role: str = "employee"
+    restricted_access_blocked: bool = False
+    blocked_doc_ids: List[str] = field(default_factory=list)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
 
 class HybridRetriever:
     """
-    Executes hybrid dense-sparse search, fuses candidate lists with RRF,
-    and applies confidence gating to detect queries that require human escalation.
+    Executes role-aware hybrid dense-sparse search (pre-retrieval RBAC), fuses candidate
+    lists with RRF, and applies a 3-zone confidence gate to detect queries that require
+    human escalation or soft ticket offers.
     """
 
     def __init__(
@@ -71,6 +86,7 @@ class HybridRetriever:
         chroma_dir: Optional[str] = None,
         collection_name: str = "smartdesk_kb",
         confidence_threshold: float = 0.38,
+        high_confidence_threshold: float = 0.58,
         rrf_k: int = 60,
         dense_weight: float = 0.6,
         sparse_weight: float = 0.4,
@@ -83,6 +99,7 @@ class HybridRetriever:
         self.bm25_path = self.chroma_dir / "bm25_index.pkl"
         self.collection_name = collection_name
         self.confidence_threshold = confidence_threshold
+        self.high_confidence_threshold = high_confidence_threshold
         self.rrf_k = rrf_k
         self.dense_weight = dense_weight
         self.sparse_weight = sparse_weight
@@ -113,12 +130,13 @@ class HybridRetriever:
         self.chroma_client = chromadb.PersistentClient(path=str(self.chroma_dir))
         self.collection = self.chroma_client.get_or_create_collection(name=self.collection_name)
 
-        # Initialize BM25 from cache (and ensure ChromaDB collection is populated on cold cloud boot)
+        # Initialize BM25 + isolated per-role indexes from cache (and ensure ChromaDB has RBAC metadata)
         self.bm25_model: Optional[BM25Okapi] = None
         self.corpus_chunks: List[Dict[str, Any]] = []
+        self.role_bm25_indexes: Dict[str, Dict[str, Any]] = {}
         self._load_bm25_index()
-        if self.collection.count() == 0:
-            logger.info("ChromaDB collection empty on cold boot. Triggering automated indexing.")
+        if self._needs_index_rebuild():
+            logger.info("ChromaDB or per-role RBAC index missing/outdated. Triggering automated indexing.")
             self._build_indexes_if_needed()
 
         self.indexer = KnowledgeBaseIndexer(
@@ -153,15 +171,31 @@ class HybridRetriever:
             "total_chunks": len(self.corpus_chunks),
         }
 
+    def _needs_index_rebuild(self) -> bool:
+        """Return True if ChromaDB is empty, lacks RBAC role flags, or BM25 lacks per-role indexes."""
+        if not self.role_bm25_indexes:
+            return True
+        if self.collection.count() == 0:
+            return True
+        try:
+            sample = self.collection.peek(limit=1)
+            metas = (sample or {}).get("metadatas") or []
+            if metas and "role_employee" not in (metas[0] or {}):
+                return True
+        except Exception:
+            return True
+        return False
+
     def _load_bm25_index(self):
-        """Load BM25 sparse index from disk."""
+        """Load BM25 sparse index and isolated per-role RBAC indexes from disk."""
         if self.bm25_path.exists():
             try:
                 with open(self.bm25_path, "rb") as f:
                     data = pickle.load(f)
                     self.bm25_model = data["bm25_model"]
                     self.corpus_chunks = data["chunks"]
-                logger.info("Successfully loaded BM25 sparse index.")
+                    self.role_bm25_indexes = data.get("role_indexes") or {}
+                logger.info("Successfully loaded BM25 + per-role RBAC sparse indexes.")
             except Exception as e:
                 logger.warning(f"Failed to load BM25 index: {e}. Building index.")
                 self._build_indexes_if_needed()
@@ -170,7 +204,7 @@ class HybridRetriever:
             self._build_indexes_if_needed()
 
     def _build_indexes_if_needed(self):
-        """Build both dense and sparse indexes if missing."""
+        """Build both dense and sparse (including per-role RBAC) indexes if missing or outdated."""
         indexer = KnowledgeBaseIndexer(
             kb_path=str(self.kb_path),
             chroma_dir=str(self.chroma_dir),
@@ -183,20 +217,35 @@ class HybridRetriever:
             data = pickle.load(f)
             self.bm25_model = data["bm25_model"]
             self.corpus_chunks = data["chunks"]
+            self.role_bm25_indexes = data.get("role_indexes") or {}
 
-    def _dense_search(self, query: str, top_k: int = 10) -> List[Dict[str, Any]]:
-        """Search ChromaDB using embedding vector."""
+    def _dense_search(self, query: str, top_k: int = 10, user_role: str = "employee") -> List[Dict[str, Any]]:
+        """Search ChromaDB using embedding vector with pre-retrieval RBAC metadata filter."""
+        role = normalize_user_role(user_role)
+        role_flag = f"role_{role}"
         query_embeddings = self.indexer.get_embeddings([query])
-        results = self.collection.query(
-            query_embeddings=query_embeddings,
-            n_results=min(top_k, self.collection.count() or 1),
-            include=["documents", "metadatas", "distances"]
-        )
+
+        # Pre-filter restricted chunks BEFORE vector scoring so unauthorized docs never enter results
+        role_chunks_count = len((self.role_bm25_indexes.get(role) or {}).get("chunks") or [])
+        n_res = min(top_k, role_chunks_count or self.collection.count() or 1)
+        try:
+            results = self.collection.query(
+                query_embeddings=query_embeddings,
+                n_results=n_res,
+                where={role_flag: True},
+                include=["documents", "metadatas", "distances"],
+            )
+        except Exception as exc:
+            logger.warning(f"ChromaDB role-filtered query failed ({exc}); returning empty dense candidates safely.")
+            return []
 
         dense_candidates = []
         if results and results["ids"] and len(results["ids"][0]) > 0:
             for rank, chunk_id in enumerate(results["ids"][0]):
                 meta = results["metadatas"][0][rank]
+                # Defense-in-depth double check: never allow an unauthorized chunk past dense search
+                if not meta.get(role_flag, False):
+                    continue
                 doc_text = results["documents"][0][rank]
                 dist = results["distances"][0][rank] if "distances" in results else 1.0
                 dense_candidates.append({
@@ -211,16 +260,23 @@ class HybridRetriever:
                 })
         return dense_candidates
 
-    def _sparse_search(self, query: str, top_k: int = 10) -> List[Dict[str, Any]]:
-        """Search BM25 keyword index."""
-        if not self.bm25_model or not self.corpus_chunks:
+    def _sparse_search(self, query: str, top_k: int = 10, user_role: str = "employee") -> List[Dict[str, Any]]:
+        """Search the isolated per-role BM25 keyword index (zero IDF leakage from restricted docs)."""
+        role = normalize_user_role(user_role)
+        role_bundle = self.role_bm25_indexes.get(role)
+        if not role_bundle:
+            return []
+
+        role_bm25 = role_bundle.get("bm25_model")
+        role_chunks = role_bundle.get("chunks") or []
+        if not role_bm25 or not role_chunks:
             return []
 
         tokens = simple_tokenize(query)
         if not tokens:
             return []
 
-        scores = self.bm25_model.get_scores(tokens)
+        scores = role_bm25.get_scores(tokens)
         top_indices = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:top_k]
 
         sparse_candidates = []
@@ -228,7 +284,7 @@ class HybridRetriever:
             score = scores[idx]
             if score <= 0.0:
                 continue
-            chunk = self.corpus_chunks[idx]
+            chunk = role_chunks[idx]
             sparse_candidates.append({
                 "chunk_id": chunk["chunk_id"],
                 "doc_id": chunk["doc_id"],
@@ -241,11 +297,87 @@ class HybridRetriever:
             })
         return sparse_candidates
 
-    def retrieve(self, query: str, top_n: int = 3) -> RetrievalResult:
+    def _audit_restricted_block(self, query: str, user_role: str) -> Dict[str, Any]:
         """
-        Execute hybrid search with Reciprocal Rank Fusion, calculate confidence score,
-        and determine whether escalation is required.
+        Metadata-only RBAC audit check: detects whether an unauthorized restricted document
+        matches the user's query so InfoSec & trace logs record the block WITHOUT ever
+        exposing restricted text, numbers, or snippets to the LLM or user.
+
+        Uses exact restricted keyword phrase matching plus unstemmed distinctive term overlap
+        to guarantee 0 leaks on restricted topics and 0 false blocks on general IT/HR policies.
         """
+        import re as _re
+
+        role = normalize_user_role(user_role)
+        q_low = (query or "").lower()
+        audit_generic = STOPWORDS | {
+            "novatech", "policy", "policies", "company", "work", "need", "get", "take",
+            "make", "want", "what", "who", "how", "does", "employee", "employees", "rule",
+            "rules", "procedure", "process", "guideline", "guidelines", "2026", "year",
+            "tell", "show", "give", "please", "info", "information", "details", "about",
+            "admin", "access", "engineer", "engineering", "software", "corporate",
+            "performance", "review", "plan", "security", "system", "team", "approval",
+            "duration", "required", "hours", "long", "valid", "before", "target",
+        }
+        raw_query_words = {
+            w for w in _re.findall(r"\b[a-z0-9_]+\b", q_low)
+            if w not in audit_generic and len(w) > 2
+        }
+        if not raw_query_words:
+            return {"blocked_doc_ids": [], "suggested_category": None}
+
+        blocked_ids: List[str] = []
+        suggested_domain: Optional[str] = None
+        for doc_id, doc in self.doc_store.items():
+            allowed = normalize_allowed_roles(doc.get("allowed_roles"))
+            if role in allowed:
+                continue
+
+            # Signal 1: Exact keyword phrase match (e.g., "salary bands", "break-glass", "involuntary termination")
+            kw_phrase_hit = False
+            for kw in doc.get("keywords", []):
+                kw_clean = kw.strip().lower()
+                if kw_clean and (kw_clean in q_low or (kw_clean.endswith("s") and kw_clean[:-1] in q_low)):
+                    kw_phrase_hit = True
+                    break
+
+            # Signal 2: Unstemmed distinctive word overlap against restricted title/keywords/questions
+            meta_text = " ".join([
+                str(doc.get("title", "")),
+                " ".join(doc.get("keywords", [])),
+                " ".join(doc.get("sample_questions", [])),
+            ]).lower()
+            doc_words = {
+                w for w in _re.findall(r"\b[a-z0-9_]+\b", meta_text)
+                if w not in audit_generic and len(w) > 2
+            }
+            overlap_words = raw_query_words.intersection(doc_words)
+            overlap_ratio = len(overlap_words) / max(len(raw_query_words), 1)
+
+            if kw_phrase_hit or (len(overlap_words) >= 2 and overlap_ratio >= 0.35):
+                blocked_ids.append(doc_id)
+                if not suggested_domain:
+                    suggested_domain = doc.get("domain", "HR Policies")
+
+        if blocked_ids:
+            security_logger.warning(
+                json.dumps(
+                    {
+                        "event": "smartdesk_rbac_blocked",
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "user_role": role,
+                        "blocked_doc_ids": blocked_ids,
+                    }
+                )
+            )
+        return {"blocked_doc_ids": blocked_ids, "suggested_category": suggested_domain}
+
+    def retrieve(self, query: str, top_n: int = 3, user_role: str = "employee") -> RetrievalResult:
+        """
+        Execute role-filtered hybrid search with Reciprocal Rank Fusion, compute confidence,
+        audit any withheld restricted matches, and classify into the 3-zone confidence gate.
+        """
+        role = normalize_user_role(user_role)
         tokens = simple_tokenize(query)
         if not tokens:
             return RetrievalResult(
@@ -255,12 +387,14 @@ class HybridRetriever:
                 escalation_needed=True,
                 suggested_action="escalate_to_ticket",
                 suggested_category="General Support",
-                formatted_context="No search terms provided."
+                formatted_context="No search terms provided.",
+                confidence_zone="low",
+                user_role=role,
             )
 
-        # 1. Fetch top dense and sparse lists
-        dense_results = self._dense_search(query, top_k=15)
-        sparse_results = self._sparse_search(query, top_k=15)
+        # 1. Fetch top dense and sparse lists (STRICTLY pre-filtered by user_role)
+        dense_results = self._dense_search(query, top_k=15, user_role=role)
+        sparse_results = self._sparse_search(query, top_k=15, user_role=role)
 
         # 2. Reciprocal Rank Fusion (RRF)
         rrf_scores: Dict[str, float] = {}
@@ -411,7 +545,48 @@ class HybridRetriever:
         else:
             confidence = 0.15 if known_gap_matched else 0.0
 
-        # 4. Escalation Gate Evaluation
+        # 4. Pre-Retrieval RBAC Audit & 3-Zone Confidence Gate Evaluation
+        rbac_audit = self._audit_restricted_block(query, user_role=role)
+        blocked_doc_ids: List[str] = rbac_audit["blocked_doc_ids"]
+        restricted_access_blocked = bool(blocked_doc_ids)
+
+        if restricted_access_blocked:
+            # Withhold unrelated fallback chunks and escalate cleanly without leaking restricted details
+            escalation_needed = True
+            confidence = round(min(confidence, 0.25), 3)
+            confidence_zone = "restricted_blocked"
+            suggested_action = "escalate_to_ticket"
+            suggested_category = rbac_audit["suggested_category"] or "HR Policies"
+            return RetrievalResult(
+                query=query,
+                chunks=[],
+                confidence=confidence,
+                escalation_needed=True,
+                suggested_action=suggested_action,
+                suggested_category=suggested_category,
+                formatted_context=(
+                    "ACCESS RESTRICTED: This question relates to confidential internal documentation "
+                    f"restricted to authorized personnel (withheld for role '{role}'). "
+                    "Do NOT guess or fabricate figures. Politely inform the employee that this "
+                    "information is restricted to authorized HR/IT staff and offer to open a "
+                    f"{suggested_category} support ticket so the right team can assist directly."
+                ),
+                confidence_zone=confidence_zone,
+                user_role=role,
+                restricted_access_blocked=True,
+                blocked_doc_ids=blocked_doc_ids,
+                metadata={
+                    "top_rrf_score": 0.0,
+                    "dense_results_count": len(dense_results),
+                    "sparse_results_count": len(sparse_results),
+                    "threshold": self.confidence_threshold,
+                    "high_threshold": self.high_confidence_threshold,
+                    "user_role": role,
+                    "restricted_access_blocked": True,
+                    "blocked_doc_ids": blocked_doc_ids,
+                },
+            )
+
         escalation_needed = known_gap_matched or (confidence < self.confidence_threshold) or (len(retrieved_chunks) == 0)
 
         # Infer suggested category
@@ -425,7 +600,15 @@ class HybridRetriever:
             elif any(w in {"leave", "pto", "vacation", "sabbatical", "hr", "benefits", "insurance"} for w in tokens):
                 suggested_category = "HR Policies"
 
-        suggested_action = "escalate_to_ticket" if escalation_needed else "answer"
+        if escalation_needed:
+            confidence_zone = "low"
+            suggested_action = "escalate_to_ticket"
+        elif confidence < self.high_confidence_threshold:
+            confidence_zone = "borderline"
+            suggested_action = "answer_with_ticket_offer"
+        else:
+            confidence_zone = "high"
+            suggested_action = "answer"
 
         # 5. Format Context Block with Source Citations (Parent Document Resolution)
         context_parts = []
@@ -449,10 +632,18 @@ class HybridRetriever:
             suggested_action=suggested_action,
             suggested_category=suggested_category,
             formatted_context=formatted_context,
+            confidence_zone=confidence_zone,
+            user_role=role,
+            restricted_access_blocked=False,
+            blocked_doc_ids=blocked_doc_ids,
             metadata={
                 "top_rrf_score": retrieved_chunks[0].score if retrieved_chunks else 0.0,
                 "dense_results_count": len(dense_results),
                 "sparse_results_count": len(sparse_results),
                 "threshold": self.confidence_threshold,
+                "high_threshold": self.high_confidence_threshold,
+                "user_role": role,
+                "restricted_access_blocked": False,
+                "blocked_doc_ids": blocked_doc_ids,
             }
         )

@@ -3,6 +3,7 @@
 - **Document ID**: `HR-10`
 - **Domain**: HR Policies
 - **Category**: Performance & Career
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: performance review, appraisal cycle, promotions, peer feedback, performance ratings
 
 ## Policy & Procedure Details

@@ -3,6 +3,7 @@
 - **Document ID**: `PAY-09`
 - **Domain**: Payroll & Compensation
 - **Category**: Separation & Settlement
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: final settlement, resignation pay, severance pay, encashment of leave on exit
 
 ## Policy & Procedure Details

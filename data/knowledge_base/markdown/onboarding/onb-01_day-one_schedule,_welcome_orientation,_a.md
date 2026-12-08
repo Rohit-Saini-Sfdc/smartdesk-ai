@@ -3,6 +3,7 @@
 - **Document ID**: `ONB-01`
 - **Domain**: Onboarding
 - **Category**: New Hire Experience
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: day one, first day, orientation schedule, new hire schedule, welcome session
 
 ## Policy & Procedure Details

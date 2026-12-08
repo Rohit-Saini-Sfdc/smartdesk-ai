@@ -3,6 +3,7 @@
 - **Document ID**: `IT-14`
 - **Domain**: IT Support
 - **Category**: Device Management
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: jamf, intune, mdm profile, device compliance
 
 ## Policy & Procedure Details

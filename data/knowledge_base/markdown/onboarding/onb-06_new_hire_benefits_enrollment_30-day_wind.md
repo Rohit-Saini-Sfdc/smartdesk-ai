@@ -3,6 +3,7 @@
 - **Document ID**: `ONB-06`
 - **Domain**: Onboarding
 - **Category**: Health & Wellness
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: benefits enrollment deadline, new hire benefits, choose health plan, 30 day enrollment
 
 ## Policy & Procedure Details

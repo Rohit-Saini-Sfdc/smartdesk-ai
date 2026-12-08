@@ -3,6 +3,7 @@
 - **Document ID**: `ONB-03`
 - **Domain**: Onboarding
 - **Category**: Compliance & Documentation
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: i-9 verification, identity verification, passport verification, employment eligibility
 
 ## Policy & Procedure Details

@@ -3,6 +3,7 @@
 - **Document ID**: `PAY-07`
 - **Domain**: Payroll & Compensation
 - **Category**: Overtime & Special Pay
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: on-call pay, pagerduty compensation, overtime pay, incident response pay
 
 ## Policy & Procedure Details

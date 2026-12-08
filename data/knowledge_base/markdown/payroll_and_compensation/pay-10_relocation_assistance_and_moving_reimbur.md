@@ -3,6 +3,7 @@
 - **Document ID**: `PAY-10`
 - **Domain**: Payroll & Compensation
 - **Category**: Relocation & Moving
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: relocation package, moving expenses, relocation reimbursement, relocation clawback
 
 ## Policy & Procedure Details

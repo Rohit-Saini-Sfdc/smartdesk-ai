@@ -1,15 +1,18 @@
 {
-  "timestamp": "2026-12-05T23:36:31Z",
+  "timestamp": "2026-12-08T11:30:19Z",
   "model_dense": "OpenAI text-embedding-3-small",
-  "model_sparse": "BM25Okapi with suffix stemmer",
+  "model_sparse": "BM25Okapi with suffix stemmer (per-role RBAC isolated)",
   "fusion_algorithm": "Reciprocal Rank Fusion (k=60)",
   "metrics": {
-    "total_queries_evaluated": 118,
-    "hit_rate_at_1_pct": 99.0,
+    "total_queries_evaluated": 130,
+    "hit_rate_at_1_pct": 99.06,
     "hit_rate_at_3_pct": 100.0,
-    "mrr": 0.995,
+    "mrr": 0.9953,
     "escalation_recall_pct": 100.0,
-    "false_escalation_rate_pct": 2.0,
-    "avg_latency_ms": 210.95
+    "false_escalation_rate_pct": 1.89,
+    "rbac_restricted_queries": 6,
+    "rbac_leaks": 0,
+    "rbac_block_rate_pct": 100.0,
+    "avg_latency_ms": 225.93
   }
 }

@@ -35,6 +35,7 @@ from src.observability import (
     log_turn_telemetry,
 )
 from src.rag.hybrid_retriever import HybridRetriever
+from src.rag.indexer import normalize_user_role
 from src.security import InputSecurityGuardrail
 from src.ticketing.service import TicketingService
 
@@ -71,6 +72,10 @@ class SmartDeskResponse:
     sources: List[Dict[str, Any]] = field(default_factory=list)
     retrieved_context: str = ""
     confidence: Optional[float] = None
+    confidence_zone: Optional[str] = None
+    user_role: str = "employee"
+    restricted_access_blocked: bool = False
+    blocked_doc_ids: List[str] = field(default_factory=list)
     escalation_needed: bool = False
     pending_ticket_draft: Optional[Dict[str, Any]] = None
     created_ticket: Optional[Dict[str, Any]] = None
@@ -251,9 +256,14 @@ class SmartDeskAgent:
         )
         return self.model_name
 
-    def _default_initial_state(self, employee_email: str = "") -> Dict[str, Any]:
+    def _default_initial_state(
+        self,
+        employee_email: str = "",
+        user_role: str = "employee",
+    ) -> Dict[str, Any]:
         return {
             "employee_email": employee_email.strip().lower() if employee_email else "",
+            "user_role": normalize_user_role(user_role),
             "last_retrieval": None,
             "pending_ticket_draft": None,
             "last_created_ticket": None,
@@ -287,6 +297,7 @@ class SmartDeskAgent:
         user_id: str = "employee",
         session_id: Optional[str] = None,
         employee_email: str = "",
+        user_role: str = "employee",
     ) -> str:
         """Create and initialize a new multi-turn conversation session."""
         sid = session_id or f"sess_{uuid.uuid4().hex[:10]}"
@@ -295,7 +306,7 @@ class SmartDeskAgent:
                 app_name=self.app_name,
                 user_id=user_id,
                 session_id=sid,
-                state=self._default_initial_state(employee_email=employee_email),
+                state=self._default_initial_state(employee_email=employee_email, user_role=user_role),
             )
         )
         return sid
@@ -305,6 +316,7 @@ class SmartDeskAgent:
         user_id: str = "employee",
         session_id: str = "default",
         employee_email: str = "",
+        user_role: Optional[str] = None,
     ) -> str:
         """Ensure a session exists before running a turn; create if absent."""
         existing = _run_coro(
@@ -320,15 +332,26 @@ class SmartDeskAgent:
                     app_name=self.app_name,
                     user_id=user_id,
                     session_id=session_id,
-                    state=self._default_initial_state(employee_email=employee_email),
+                    state=self._default_initial_state(
+                        employee_email=employee_email,
+                        user_role=user_role or "employee",
+                    ),
                 )
             )
-        elif employee_email and not existing.state.get("employee_email"):
-            self._update_session_state(
-                session_id=session_id,
-                user_id=user_id,
-                state_delta={"employee_email": employee_email.strip().lower()},
-            )
+        else:
+            delta: Dict[str, Any] = {}
+            if employee_email and not existing.state.get("employee_email"):
+                delta["employee_email"] = employee_email.strip().lower()
+            if user_role is not None:
+                norm_role = normalize_user_role(user_role)
+                if existing.state.get("user_role") != norm_role:
+                    delta["user_role"] = norm_role
+            if delta:
+                self._update_session_state(
+                    session_id=session_id,
+                    user_id=user_id,
+                    state_delta=delta,
+                )
         return session_id
 
     def get_session_state(
@@ -359,6 +382,22 @@ class SmartDeskAgent:
             user_id=user_id,
             state_delta={"employee_email": email.strip().lower()},
         )
+
+    def set_user_role(
+        self,
+        role: str,
+        session_id: str = "default",
+        user_id: str = "employee",
+    ) -> str:
+        """Explicitly update the verified SSO user role in session state (never settable from chat text)."""
+        norm_role = normalize_user_role(role)
+        self.ensure_session(user_id=user_id, session_id=session_id, user_role=norm_role)
+        self._update_session_state(
+            session_id=session_id,
+            user_id=user_id,
+            state_delta={"user_role": norm_role},
+        )
+        return norm_role
 
     def reset_session(
         self,
@@ -579,13 +618,20 @@ class SmartDeskAgent:
         sources: List[Dict[str, Any]] = []
         retrieved_context = ""
         confidence: Optional[float] = None
+        confidence_zone: Optional[str] = None
+        restricted_access_blocked = False
+        blocked_doc_ids: List[str] = []
         escalation_needed = False
+        active_role = normalize_user_role(state.get("user_role", "employee"))
 
         if rag_used_this_turn and state.get("last_retrieval"):
             lr = state["last_retrieval"]
             sources = lr.get("sources", [])
             retrieved_context = lr.get("formatted_context", "")
             confidence = lr.get("confidence")
+            confidence_zone = lr.get("confidence_zone")
+            restricted_access_blocked = bool(lr.get("restricted_access_blocked", False))
+            blocked_doc_ids = list(lr.get("blocked_doc_ids") or [])
             escalation_needed = bool(lr.get("escalation_needed", False))
 
         final_text = "\n".join(final_text_parts).strip()
@@ -630,6 +676,10 @@ class SmartDeskAgent:
             sources=sources,
             retrieved_context=retrieved_context,
             confidence=confidence,
+            confidence_zone=confidence_zone,
+            user_role=active_role,
+            restricted_access_blocked=restricted_access_blocked,
+            blocked_doc_ids=blocked_doc_ids,
             escalation_needed=escalation_needed,
             pending_ticket_draft=state.get("pending_ticket_draft"),
             created_ticket=created_ticket_this_turn,
@@ -695,12 +745,58 @@ class SmartDeskAgent:
         self,
         session_id: str = "default",
         user_id: str = "employee",
+        title: Optional[str] = None,
+        description: Optional[str] = None,
+        category: Optional[str] = None,
+        priority: Optional[str] = None,
+        employee_email: Optional[str] = None,
     ) -> SmartDeskResponse:
         """
         Programmatic helper for interactive UI confirmation buttons (HITL).
-        Sends explicit confirmation through the agent so the ticket is created
-        and the conversation history stays fully synchronized.
+        Supports inline edits made directly in the HITL preview card before submission,
+        synchronizing the updated draft into session state prior to confirmation.
         """
+        state = self.get_session_state(session_id=session_id, user_id=user_id)
+        draft = dict(state.get("pending_ticket_draft") or {})
+        edited_fields: List[str] = []
+        if draft:
+            if title is not None and title.strip() and title.strip() != draft.get("title"):
+                draft["title"] = title.strip()
+                edited_fields.append(f"Title='{draft['title']}'")
+            if description is not None and description.strip() and description.strip() != draft.get("description"):
+                draft["description"] = description.strip()
+                edited_fields.append("updated Description")
+            if category is not None and category.strip() and category.strip() != draft.get("category"):
+                draft["category"] = category.strip()
+                edited_fields.append(f"Category='{draft['category']}'")
+            if priority is not None and priority.strip() and priority.strip() != draft.get("priority"):
+                draft["priority"] = priority.strip()
+                edited_fields.append(f"Priority='{draft['priority']}'")
+            if employee_email is not None and employee_email.strip() and employee_email.strip().lower() != draft.get("employee_email"):
+                draft["employee_email"] = employee_email.strip().lower()
+                edited_fields.append(f"Email='{draft['employee_email']}'")
+
+            if edited_fields:
+                self._update_session_state(
+                    session_id=session_id,
+                    user_id=user_id,
+                    state_delta={
+                        "pending_ticket_draft": draft,
+                        "employee_email": draft.get("employee_email", state.get("employee_email", "")),
+                    },
+                )
+                return self.chat(
+                    message=(
+                        "Yes, I reviewed and updated the draft with: "
+                        f"Title='{draft['title']}', Category='{draft['category']}', "
+                        f"Priority='{draft['priority']}', Employee Email='{draft['employee_email']}', "
+                        f"Description='{draft['description']}'. "
+                        "I confirm these exact details — please submit the support ticket now with user_confirmed=True."
+                    ),
+                    session_id=session_id,
+                    user_id=user_id,
+                )
+
         return self.chat(
             message="Yes, I confirm all the ticket details above. Please go ahead and submit the support ticket now.",
             session_id=session_id,

@@ -3,6 +3,7 @@
 - **Document ID**: `HR-09`
 - **Domain**: HR Policies
 - **Category**: Ethics & Conduct
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: anti-harassment, posh, hostile work environment, report harassment, internal complaints committee
 
 ## Policy & Procedure Details

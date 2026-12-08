@@ -3,6 +3,7 @@
 - **Document ID**: `HR-15`
 - **Domain**: HR Policies
 - **Category**: Performance & Career
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: internal transfer, ijp, switch teams, internal job application, career mobility
 
 ## Policy & Procedure Details

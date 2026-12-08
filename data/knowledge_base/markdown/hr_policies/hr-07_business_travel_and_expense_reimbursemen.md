@@ -3,6 +3,7 @@
 - **Document ID**: `HR-07`
 - **Domain**: HR Policies
 - **Category**: Travel & Expenses
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: expense reimbursement, business travel, per diem, concur expenses, meal limit
 
 ## Policy & Procedure Details

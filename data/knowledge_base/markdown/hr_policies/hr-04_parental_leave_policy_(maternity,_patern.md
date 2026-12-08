@@ -3,6 +3,7 @@
 - **Document ID**: `HR-04`
 - **Domain**: HR Policies
 - **Category**: Family & Parental Support
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: parental leave, maternity leave, paternity leave, adoption leave, baby bonding
 
 ## Policy & Procedure Details

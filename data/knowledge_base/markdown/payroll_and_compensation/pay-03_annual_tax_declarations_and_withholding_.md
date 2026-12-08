@@ -3,6 +3,7 @@
 - **Document ID**: `PAY-03`
 - **Domain**: Payroll & Compensation
 - **Category**: Statements & Taxes
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: tax declaration, w-4, withholding tax, investment proofs, tax saving
 
 ## Policy & Procedure Details

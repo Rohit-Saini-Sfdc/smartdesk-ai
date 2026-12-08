@@ -3,6 +3,7 @@
 - **Document ID**: `ONB-04`
 - **Domain**: Onboarding
 - **Category**: New Hire Experience
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: buddy program, onboarding buddy, peer mentor, new hire buddy
 
 ## Policy & Procedure Details

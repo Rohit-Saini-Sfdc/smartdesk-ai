@@ -3,6 +3,7 @@
 - **Document ID**: `HR-14`
 - **Domain**: HR Policies
 - **Category**: Health & Wellness
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: eap, mental health, counseling, stress management, modern health, wellness
 
 ## Policy & Procedure Details

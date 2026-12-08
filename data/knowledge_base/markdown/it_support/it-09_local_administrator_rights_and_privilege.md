@@ -3,6 +3,7 @@
 - **Document ID**: `IT-09`
 - **Domain**: IT Support
 - **Category**: Security & Compliance
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: admin rights, sudo access, admin by request, root access
 
 ## Policy & Procedure Details

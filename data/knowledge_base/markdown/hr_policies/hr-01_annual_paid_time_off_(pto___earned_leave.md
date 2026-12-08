@@ -3,6 +3,7 @@
 - **Document ID**: `HR-01`
 - **Domain**: HR Policies
 - **Category**: Time Off & Leave
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: pto, earned leave, vacation days, carry forward pto, pto accrual
 
 ## Policy & Procedure Details

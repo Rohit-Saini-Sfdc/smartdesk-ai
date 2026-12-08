@@ -3,6 +3,7 @@
 - **Document ID**: `HR-11`
 - **Domain**: HR Policies
 - **Category**: Talent & Recruiting
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: referral bonus, refer a candidate, referral payout, hiring referral
 
 ## Policy & Procedure Details

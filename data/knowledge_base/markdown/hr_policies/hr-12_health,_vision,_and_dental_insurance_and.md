@@ -3,6 +3,7 @@
 - **Document ID**: `HR-12`
 - **Domain**: HR Policies
 - **Category**: Health & Wellness
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: health insurance, dental insurance, vision coverage, add dependents, medical benefits
 
 ## Policy & Procedure Details

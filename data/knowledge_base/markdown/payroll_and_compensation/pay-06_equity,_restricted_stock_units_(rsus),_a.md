@@ -3,6 +3,7 @@
 - **Document ID**: `PAY-06`
 - **Domain**: Payroll & Compensation
 - **Category**: Equity & Stock Options
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: rsu vesting, stock options, equity vesting schedule, one year cliff, shareworks, carta
 
 ## Policy & Procedure Details

@@ -3,6 +3,7 @@
 - **Document ID**: `PAY-05`
 - **Domain**: Payroll & Compensation
 - **Category**: Incentives & Bonuses
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: annual bonus, variable pay, bonus payout date, company multiplier
 
 ## Policy & Procedure Details

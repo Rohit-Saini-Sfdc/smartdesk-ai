@@ -3,6 +3,7 @@
 - **Document ID**: `IT-05`
 - **Domain**: IT Support
 - **Category**: Network & Remote Access
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: wifi, office wifi, guest wifi, novatech-corp, wireless password
 
 ## Policy & Procedure Details

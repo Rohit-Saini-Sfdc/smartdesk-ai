@@ -3,6 +3,7 @@
 - **Document ID**: `HR-03`
 - **Domain**: HR Policies
 - **Category**: Time Off & Leave
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: casual leave, personal leave, emergency leave, short notice leave
 
 ## Policy & Procedure Details

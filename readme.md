@@ -35,7 +35,11 @@ All core capabilities defined in the original Product Requirements Document ([`d
 
 Capabilities engineered beyond the initial PRD to meet production security, FinOps, resilience, and operational standards ([`documents/guiding_principles.md`](documents/guiding_principles.md)):
 
-1. **Portable App Lock & Session FinOps Caps (`src/access_control.py`)**:
+1. **Pre-Retrieval RBAC, Ticket Ownership Privacy & 3-Zone Confidence Gate (`src/rag/`, `src/agent/tools.py`)**:
+   - **Pre-Retrieval RBAC:** Adds 3 confidential restricted policies (`HR-16` 2026 Compensation Salary Bands, `HR-17` PIP & Termination Playbook, `IT-16` Break-Glass Admin Runbook) with `allowed_roles`, ChromaDB `where={"role_<r>": True}` pre-filtering, **isolated per-role BM25 indexes** (zero IDF leakage), a Sidebar **Simulated SSO Role Selector** (never unlockable via chat text), and `smartdesk_rbac_blocked` audit trails (**0 leaks across 6/6 restricted eval queries**).
+   - **Ticket Ownership Privacy:** `check_ticket_status` & `add_ticket_comment` prevent standard `employee` users from viewing or modifying another colleague's ticket ID (`access_denied`), while `hr_staff` / `it_admin` retain full ops visibility.
+   - **3-Zone Confidence Gate & Inline-Editable HITL Card:** Classifies retrieval into `High (>= 0.58)`, `Borderline (0.38–0.58 — closest policy + proactive ticket offer)`, and `Low (< 0.38) / Gap / RBAC Blocked`; auto-attaches KB search handoff context into ticket drafts and lets employees edit Title, Category, Priority, Email, and Description directly inside the Tab 1 HITL Confirmation Card before submitting.
+2. **Portable App Lock & Session FinOps Caps (`src/access_control.py`)**:
    - Optional secret-backed access gate (`APP_ACCESS_CODE` via constant-time `hmac.compare_digest` + optional `ALLOWED_EMAILS` whitelist) that runs **before** RAG, LLM, or Ticketing initialization (**\$0 spent** by unauthenticated visitors), with a sidebar **🔒 Lock / Sign Out** control.
    - Optional per-session FinOps caps (`MAX_SESSION_COST_USD` / `MAX_SESSION_QUERIES`) to prevent runaway API spend on shared cloud demos.
 2. **Pre-Validation Input Security Guardrail (`src/security.py` + `config/security_rules.yaml`) & Strict Off-Topic Deflection**:
@@ -57,7 +61,7 @@ Capabilities engineered beyond the initial PRD to meet production security, FinO
 9. **Multi-Platform Cloud Deployment & OpenTelemetry GCP Observability (`deploy/`, `Dockerfile`)**:
    - Live **Streamlit Community Cloud** deployment (`st.secrets` auto-sync + cold-boot auto-indexing), portable Docker/Compose images, **Vertex AI Agent Engine + Cloud Run** Enterprise Split deployment scripts (Secret Manager wired), and native OpenTelemetry → **GCP Cloud Trace** & structured JSON **Cloud Logging**.
 10. **Expanded Verification & Guiding Principles Charter**:
-    - 7 formalized engineering principles (`documents/guiding_principles.md`) backed by **58 automated pytest tests** covering access control, ticketing, ADK tools, failover, FinOps cost math, YAML-backed adversarial security, off-topic refusal, Trending FAQs, feedback triage, live re-indexing, and headless Streamlit `AppTest` UI.
+    - 7 formalized engineering principles (`documents/guiding_principles.md`) backed by **70 automated pytest tests** covering pre-retrieval RBAC, ticket ownership privacy, access control, ticketing, ADK tools, failover, FinOps cost math, YAML-backed adversarial security, off-topic refusal, Trending FAQs, feedback triage, live re-indexing, and headless Streamlit `AppTest` UI.
 
 ---
 
@@ -105,12 +109,12 @@ flowchart TD
 
 | Milestone | Component | Status | Key Verification Metrics |
 | :--- | :--- | :--- | :--- |
-| **Step 1** | Knowledge Base & Escalation Gaps | ✅ Complete | 50 policies across 4 domains + 6 deliberate escalation gaps |
-| **Step 2** | Hybrid RAG Pipeline & Retrieval Eval | ✅ Complete | **99.0%** Hit@1 · **100.0%** Hit@3 · **0.995** MRR · **100.0%** Gap Recall (118 queries) |
-| **Step 3** | Dual-Backend Ticketing Adapter | ✅ Complete | GitHub Issues REST API (502 retry + live cloud persistence) + host-aware SQLite failover · **9/9** tests passing |
-| **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | Provider-agnostic LiteLLM · 5 tools + HITL/security/off-topic guardrails + secondary LLM failover + FinOps cost · **15/15** tests passing |
-| **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + HITL + 👍/👎 Feedback + 30d Trending FAQs, Ticket Dashboard (`?tab=tickets`), Admin LLM Hot-Swap & Live KB Re-Index, Portable Access Gate · **8/8** UI & access tests |
-| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **58/58** pytest passing |
+| **Step 1** | Knowledge Base & Escalation Gaps | ✅ Complete | **53 policies** (50 general + 3 RBAC-restricted) across 4 domains + 6 deliberate escalation gaps |
+| **Step 2** | Hybrid RAG Pipeline & Retrieval Eval | ✅ Complete | **99.06%** Hit@1 · **100.0%** Hit@3 · **0.9953** MRR · **100.0%** Gap Recall · **0 RBAC Leaks** (130 queries) |
+| **Step 3** | Dual-Backend Ticketing Adapter | ✅ Complete | GitHub Issues REST API (502 retry + live comment sync) + host-aware SQLite failover · **10/10** tests passing |
+| **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | Provider-agnostic LiteLLM · 5 tools + HITL/RBAC/ticket-privacy/security/off-topic guardrails + secondary LLM failover + FinOps cost · **26/26** agent & RBAC tests |
+| **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + Editable HITL + SSO Role Switcher + 👍/👎 Feedback + 30d Trending FAQs, Ticket Dashboard (`?tab=tickets`), Admin LLM Hot-Swap & Live KB Re-Index, Portable Access Gate · **8/8** UI & access tests |
+| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **70/70** pytest passing |
 | **Step 7** | Cloud Deployment & Security | ✅ Live on Streamlit Cloud | Live at [smartdesk-ai-novatech.streamlit.app](https://smartdesk-ai-novatech.streamlit.app/) (GitHub Issues + LangSmith + Access Gate) + GCP Vertex AI Agent Engine & Cloud Run scripts ready |
 
 ---
@@ -175,8 +179,9 @@ smartdesk-ai/
     ├── eval_retrieval.py               # 118-query quantitative Hybrid RAG retrieval benchmark
     ├── eval_generation.py              # 16-query LLM-as-a-Judge Faithfulness & Relevancy benchmark
     ├── test_access_control.py          # 6 portable access gate, whitelist, session budget & headless lock/unlock tests
-    ├── test_ticketing.py               # 9 ticketing CRUD, GitHub failover, 502 retry & host-aware URL tests
+    ├── test_ticketing.py               # 10 ticketing CRUD, GitHub failover, 502 retry, comments & host-aware URL tests
     ├── test_agent.py                   # 15 tool/HITL/secondary-failover/cost-math/off-topic/live multi-turn tests
+    ├── test_rbac_and_privacy.py        # 11 pre-retrieval RBAC zero-leak, ticket ownership, 3-zone gate & editable HITL tests
     ├── test_e2e_integration.py         # 6 offline failover, observability, live re-index, feedback & cross-flow tests
     ├── test_faq_analytics.py           # 2 dynamic 30-day Trending FAQs dedup & rolling window tests
     ├── test_security.py                # 18 YAML-backed prompt injection, jailbreak, SQL/XSS & hot-reload security tests
@@ -240,7 +245,7 @@ MAX_SESSION_QUERIES=20
 
 ### 5. Run Automated Tests & Benchmarks
 ```bash
-# Run full 58-test automated suite (Access Control + Ticketing + Google ADK Agent + E2E + Security + FAQ + UI)
+# Run full 70-test automated suite (RBAC + Privacy + Access Control + Ticketing + ADK Agent + E2E + Security + FAQ + UI)
 .venv/bin/pytest -v
 
 # Run 118-query Hybrid RAG quantitative retrieval benchmark
@@ -297,7 +302,7 @@ Local container testing is also available via `docker compose up --build`.
 ---
 
 ## Architecture & Design Decisions Summary
-Full chronological logs and architectural rationale (**AD-01** through **AD-21**) are documented in [`documents/journey.md`](documents/journey.md) and presented visually in [`documents/overview.md`](documents/overview.md). Highlights:
+Full chronological logs and architectural rationale (**AD-01** through **AD-22**) are documented in [`documents/journey.md`](documents/journey.md) and presented visually in [`documents/overview.md`](documents/overview.md). Highlights:
 - **Dual-Chunking & Parent Document Retrieval (AD-07):** Indexes both `policy_body` and synthetic `faq_keywords` chunks to overcome query-document asymmetry while always passing 100% of the complete parent policy to the LLM.
 - **Resilient Dual-Backend Ticketing (AD-08 & AD-13):** Embeds lossless JSON metadata (`<!-- smartdesk_meta: {...} -->`) in GitHub Issues (shared persistent store across cloud tiers with 502 retry recovery) with host-aware SQLite failover.
 - **Two-Stage Programmatic HITL Guardrail (AD-09):** Combines `draft_support_ticket` + `create_support_ticket(user_confirmed=True)` backed by Google ADK `ToolContext.state`, powering both conversational confirmation and interactive Streamlit Approve/Cancel cards.

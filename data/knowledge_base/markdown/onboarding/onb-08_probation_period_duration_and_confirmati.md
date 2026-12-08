@@ -3,6 +3,7 @@
 - **Document ID**: `ONB-08`
 - **Domain**: Onboarding
 - **Category**: Performance & Career
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: probation period, probation review, confirmation, 90 day review
 
 ## Policy & Procedure Details

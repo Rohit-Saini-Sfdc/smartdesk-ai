@@ -3,6 +3,7 @@
 - **Document ID**: `IT-02`
 - **Domain**: IT Support
 - **Category**: Network & Remote Access
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: vpn, globalprotect, remote access, vpn connection error, split tunneling
 
 ## Policy & Procedure Details

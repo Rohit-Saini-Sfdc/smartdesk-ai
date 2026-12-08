@@ -3,6 +3,7 @@
 - **Document ID**: `ONB-09`
 - **Domain**: Onboarding
 - **Category**: New Hire Experience
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: swag store, welcome kit, company t-shirt, backpack, swag points
 
 ## Policy & Procedure Details

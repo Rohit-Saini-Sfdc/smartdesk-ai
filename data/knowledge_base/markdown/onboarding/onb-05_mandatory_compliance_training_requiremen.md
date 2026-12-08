@@ -3,6 +3,7 @@
 - **Document ID**: `ONB-05`
 - **Domain**: Onboarding
 - **Category**: Compliance & Documentation
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: compliance training, security awareness training, mandatory training, learning portal
 
 ## Policy & Procedure Details

@@ -3,6 +3,7 @@
 - **Document ID**: `PAY-01`
 - **Domain**: Payroll & Compensation
 - **Category**: Pay Schedule
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: payday, when do we get paid, salary date, payroll schedule, cutoff date
 
 ## Policy & Procedure Details

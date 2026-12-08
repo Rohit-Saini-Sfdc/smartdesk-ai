@@ -41,6 +41,7 @@ from src.feedback import (
 )
 from src.observability import get_observability_status
 from src.rag.hybrid_retriever import HybridRetriever
+from src.rag.indexer import ROLE_LABELS, VALID_ROLES, normalize_allowed_roles, normalize_user_role
 from src.ticketing.models import TicketPriority, TicketStatus
 from src.ticketing.service import TicketingService
 
@@ -348,6 +349,13 @@ def init_session_state() -> None:
                 session_id=st.session_state.session_id,
             )
 
+    if "user_role" not in st.session_state:
+        st.session_state.user_role = "employee"
+        st.session_state.agent.set_user_role(
+            role="employee",
+            session_id=st.session_state.session_id,
+        )
+
 
 def append_agent_response(resp: SmartDeskResponse, user_query: str = "") -> None:
     agent: SmartDeskAgent = st.session_state.agent
@@ -356,21 +364,23 @@ def append_agent_response(resp: SmartDeskResponse, user_query: str = "") -> None
         st.session_state.get("session_total_cost_usd", 0.0) + resp.estimated_cost_usd, 6
     )
 
-    # Record verified, non-escalated, non-blocked RAG hit for Dynamic Trending FAQs (PII-safe doc_id grouping)
+    # Record verified, non-escalated, non-blocked, non-restricted RAG hit for Dynamic Trending FAQs (PII-safe & RBAC-safe)
     was_security_blocked = any(tc.get("name") == "input_security_guardrail" for tc in resp.tool_calls)
-    if (not was_security_blocked) and (not resp.escalation_needed) and resp.sources:
+    if (not was_security_blocked) and (not resp.escalation_needed) and (not resp.restricted_access_blocked) and resp.sources:
         top_src = resp.sources[0]
         top_doc_id = top_src.get("doc_id", "")
         parent_doc = get_retriever().doc_store.get(top_doc_id) or {}
-        sample_qs = parent_doc.get("sample_questions") or []
-        canonical_q = sample_qs[0] if sample_qs else top_src.get("title", "")
-        get_faq_analytics().record_policy_hit(
-            session_id=resp.session_id,
-            doc_id=top_doc_id,
-            domain=top_src.get("domain", "General"),
-            title=top_src.get("title", top_doc_id),
-            canonical_question=canonical_q,
-        )
+        doc_allowed_roles = normalize_allowed_roles(parent_doc.get("allowed_roles"))
+        if "employee" in doc_allowed_roles:
+            sample_qs = parent_doc.get("sample_questions") or []
+            canonical_q = sample_qs[0] if sample_qs else top_src.get("title", "")
+            get_faq_analytics().record_policy_hit(
+                session_id=resp.session_id,
+                doc_id=top_doc_id,
+                domain=top_src.get("domain", "General"),
+                title=top_src.get("title", top_doc_id),
+                canonical_question=canonical_q,
+            )
 
     st.session_state.messages.append(
         {
@@ -386,6 +396,10 @@ def append_agent_response(resp: SmartDeskResponse, user_query: str = "") -> None
             "sources": resp.sources,
             "tool_calls": resp.tool_calls,
             "confidence": resp.confidence,
+            "confidence_zone": resp.confidence_zone,
+            "user_role": resp.user_role,
+            "restricted_access_blocked": resp.restricted_access_blocked,
+            "blocked_doc_ids": resp.blocked_doc_ids,
             "latency_ms": resp.latency_ms,
             "created_ticket": resp.created_ticket,
             "escalation_needed": resp.escalation_needed,
@@ -549,10 +563,27 @@ with st.sidebar:
     st.caption("NovaTech Solutions · IT & HR Operations")
     st.divider()
 
-    # Employee identity / session memory
-    st.markdown("#### 👤 Employee Session")
+    # Employee identity / simulated SSO role & session memory
+    st.markdown("#### 👤 Employee Session (Simulated SSO)")
     current_state = agent.get_session_state(session_id=st.session_state.session_id)
     remembered_email = current_state.get("employee_email", "")
+    remembered_role = normalize_user_role(current_state.get("user_role", st.session_state.get("user_role", "employee")))
+
+    role_options = list(VALID_ROLES)
+    selected_role = st.selectbox(
+        "SSO Role Profile",
+        role_options,
+        index=role_options.index(remembered_role) if remembered_role in role_options else 0,
+        format_func=lambda r: ROLE_LABELS.get(r, r),
+        help=(
+            "Simulates verified SSO identity for Pre-Retrieval RAG RBAC & ticket privacy. "
+            "Typing a role or someone else's email in chat NEVER elevates access."
+        ),
+        key="sidebar_sso_role",
+    )
+    if selected_role != remembered_role:
+        st.session_state.user_role = selected_role
+        agent.set_user_role(role=selected_role, session_id=st.session_state.session_id)
 
     email_input = st.text_input(
         "Corporate Email (optional)",
@@ -573,6 +604,7 @@ with st.sidebar:
         agent.create_session(
             session_id=st.session_state.session_id,
             employee_email=st.session_state.sidebar_email,
+            user_role=st.session_state.get("user_role", "employee"),
         )
         st.session_state.messages = [st.session_state.messages[0]]
         st.rerun()
@@ -584,6 +616,7 @@ with st.sidebar:
     demo_prompts = [
         ("📘 PTO & Carryover Policy", "How many days of annual PTO do we get and how many can carry over?"),
         ("🔐 GlobalProtect VPN Setup", "How do I connect to the corporate VPN and what is the portal address?"),
+        ("🔒 Salary Bands (RBAC Demo)", "What are the 2026 salary bands for a Senior Software Engineer?"),
         ("🚨 Hardware Gap (HITL Ticket)", "My laptop screen has been flickering nonstop since this morning and I can't work. My email is jane.doe@novatech.com."),
         ("🎫 Check My Tickets (Flow C)", "Can you check the status of my open support tickets? My email is jane.doe@novatech.com."),
     ]
@@ -633,6 +666,7 @@ with st.sidebar:
     vertex_mode = bool(os.getenv("VERTEX_AGENT_RESOURCE_NAME"))
 
     st.markdown(f"- **Runtime**: `{'Vertex AI Agent Engine' if vertex_mode else 'Local Google ADK'}`")
+    st.markdown(f"- **SSO Role**: `{ROLE_LABELS.get(st.session_state.get('user_role', 'employee'), 'Employee')}`")
     st.markdown(f"- **Primary LLM**: `{agent.model_name}` {'🟢' if cred_status['ready'] else '🟠'} ({scope_badge})")
     st.markdown(f"- **Fallback LLM**: `{agent.fallback_model_name or 'Disabled'}`")
     st.markdown(
@@ -762,7 +796,17 @@ with tab_chat:
                     if tool_calls:
                         meta_parts.append("Tools: " + ", ".join(tc["name"] for tc in tool_calls))
                     if confidence is not None:
-                        meta_parts.append(f"RAG Confidence: {confidence:.1%}")
+                        zone = msg.get("confidence_zone")
+                        zone_tag = {
+                            "high": " 🟢High",
+                            "borderline": " 🟡Borderline",
+                            "low": " 🔴Low",
+                            "restricted_blocked": " 🔒RBAC Restricted",
+                        }.get(zone or "", "")
+                        meta_parts.append(f"RAG Confidence: {confidence:.1%}{zone_tag}")
+                    if msg.get("restricted_access_blocked"):
+                        blocked_list = ", ".join(msg.get("blocked_doc_ids") or [])
+                        meta_parts.append(f"🛡️ RBAC Withheld: {blocked_list or 'Restricted'}")
                     if total_toks:
                         meta_parts.append(
                             f"Tokens: {total_toks:,} ({msg.get('input_tokens', 0):,} in / {msg.get('output_tokens', 0):,} out)"
@@ -855,7 +899,7 @@ with tab_chat:
                                     msg["show_down_form"] = False
                                     st.rerun()
 
-    # Interactive Human-in-the-Loop (HITL) Confirmation Card
+    # Interactive Inline-Editable Human-in-the-Loop (HITL) Confirmation Card
     live_state = agent.get_session_state(session_id=st.session_state.session_id)
     pending_draft = live_state.get("pending_ticket_draft")
     if pending_draft:
@@ -863,32 +907,74 @@ with tab_chat:
             f"""
             <div class="hitl-card">
                 <h4>⚠️ Human-in-the-Loop Confirmation Required</h4>
-                <p style="margin:0 0 0.5rem 0; font-size:0.9rem;">
-                    Please review the drafted support ticket details below before SmartDesk AI submits it:
+                <p style="margin:0; font-size:0.9rem;">
+                    Review or edit any field below before SmartDesk AI submits this ticket.
+                    <strong>Expected SLA:</strong> {pending_draft.get('sla_guidance', '')}
                 </p>
-                <ul style="margin:0; padding-left:1.25rem; font-size:0.9rem;">
-                    <li><strong>Employee Email:</strong> <code>{pending_draft.get('employee_email', '')}</code></li>
-                    <li><strong>Title:</strong> {pending_draft.get('title', '')}</li>
-                    <li><strong>Category:</strong> {pending_draft.get('category', '')} &nbsp;|&nbsp; <strong>Priority:</strong> {pending_draft.get('priority', '')}</li>
-                    <li><strong>Description:</strong> {pending_draft.get('description', '')}</li>
-                    <li><strong>Expected SLA:</strong> {pending_draft.get('sla_guidance', '')}</li>
-                </ul>
             </div>
             """,
             unsafe_allow_html=True,
         )
-        btn_col1, btn_col2, _ = st.columns([1.4, 1.1, 3.5])
-        with btn_col1:
-            if st.button("✅ Confirm & Submit Ticket", type="primary", use_container_width=True):
+        cat_choices = [
+            "IT Support",
+            "HR Policies",
+            "Workplace & Facilities",
+            "Physical Security",
+            "General Operations",
+        ]
+        prio_choices = ["Low", "Medium", "High", "Critical"]
+        curr_cat = pending_draft.get("category", "IT Support")
+        curr_prio = pending_draft.get("priority", "Medium")
+
+        with st.form(key="hitl_editable_confirm_form"):
+            h_col1, h_col2 = st.columns([2.2, 1.4])
+            with h_col1:
+                edit_t_title = st.text_input("Ticket Title", value=pending_draft.get("title", ""))
+            with h_col2:
+                edit_t_email = st.text_input("Employee Email", value=pending_draft.get("employee_email", ""))
+
+            h_col3, h_col4 = st.columns(2)
+            with h_col3:
+                edit_t_cat = st.selectbox(
+                    "Category",
+                    cat_choices,
+                    index=cat_choices.index(curr_cat) if curr_cat in cat_choices else 0,
+                )
+            with h_col4:
+                edit_t_prio = st.selectbox(
+                    "Priority",
+                    prio_choices,
+                    index=prio_choices.index(curr_prio) if curr_prio in prio_choices else 1,
+                )
+
+            edit_t_desc = st.text_area(
+                "Description (includes auto-attached KB search handoff context)",
+                value=pending_draft.get("description", ""),
+                height=115,
+            )
+
+            btn_col1, btn_col2, _ = st.columns([1.6, 1.2, 3.2])
+            with btn_col1:
+                confirm_clicked = st.form_submit_button("✅ Confirm & Submit Ticket", type="primary", use_container_width=True)
+            with btn_col2:
+                cancel_clicked = st.form_submit_button("❌ Cancel Draft", use_container_width=True)
+
+            if confirm_clicked:
                 st.session_state.messages.append(
                     {"role": "user", "content": "✅ Confirmed — please submit this support ticket."}
                 )
                 with st.spinner("Submitting confirmed ticket..."):
-                    resp = agent.confirm_pending_ticket(session_id=st.session_state.session_id)
+                    resp = agent.confirm_pending_ticket(
+                        session_id=st.session_state.session_id,
+                        title=edit_t_title,
+                        description=edit_t_desc,
+                        category=edit_t_cat,
+                        priority=edit_t_prio,
+                        employee_email=edit_t_email,
+                    )
                 append_agent_response(resp)
                 st.rerun()
-        with btn_col2:
-            if st.button("❌ Cancel Draft", use_container_width=True):
+            if cancel_clicked:
                 st.session_state.messages.append(
                     {"role": "user", "content": "❌ Cancel this ticket draft."}
                 )
@@ -1084,29 +1170,48 @@ with tab_kb:
         )
         st.divider()
 
-    # Live Hybrid Search Inspector
-    st.markdown("#### 🔎 Live Hybrid Search & Confidence Gate Sandbox")
-    s_col1, s_col2 = st.columns([4, 1])
+    # Live Hybrid Search Inspector (Role-Aware Pre-Retrieval RBAC + 3-Zone Gate)
+    st.markdown("#### 🔎 Live Hybrid Search & 3-Zone Confidence Gate Sandbox")
+    s_col1, s_col2, s_col3 = st.columns([3.2, 1.3, 1.1])
     with s_col1:
         sandbox_query = st.text_input(
             "Test any employee query against ChromaDB + BM25 + RRF:",
-            placeholder="e.g., How many sick leaves do we get?  OR  Can I reserve basement parking?",
+            placeholder="e.g., What are the 2026 salary bands for a Senior Software Engineer?",
         )
     with s_col2:
+        sandbox_role = st.selectbox(
+            "Simulate SSO Role",
+            list(VALID_ROLES),
+            index=list(VALID_ROLES).index(st.session_state.get("user_role", "employee")),
+            format_func=lambda r: ROLE_LABELS.get(r, r),
+            key="sandbox_role_select",
+        )
+    with s_col3:
         st.write("")
         st.write("")
         run_sandbox = st.button("🚀 Run Hybrid Search", use_container_width=True)
 
     if run_sandbox and sandbox_query.strip():
-        res = retriever.retrieve(query=sandbox_query.strip(), top_n=3)
+        res = retriever.retrieve(query=sandbox_query.strip(), top_n=3, user_role=sandbox_role)
+        gate_label = {
+            "high": "🟢 High — Answer from KB",
+            "borderline": "🟡 Borderline — Answer + Offer Ticket",
+            "low": "🔴 Low — Escalate to Ticket",
+            "restricted_blocked": "🔒 RBAC Restricted — Escalate",
+        }.get(res.confidence_zone, "🚨 Escalate to Ticket" if res.escalation_needed else "✅ Answer from KB")
+
         c_col1, c_col2, c_col3 = st.columns(3)
         c_col1.metric("Normalized Confidence", f"{res.confidence:.1%}")
-        c_col2.metric(
-            "Gate Decision",
-            "🚨 Escalate to Ticket" if res.escalation_needed else "✅ Answer from KB",
-        )
+        c_col2.metric("Gate Decision", gate_label)
         c_col3.metric("Suggested Domain", res.suggested_category)
         st.progress(min(max(res.confidence, 0.0), 1.0))
+
+        if res.restricted_access_blocked:
+            st.warning(
+                f"🛡️ **Pre-Retrieval RBAC Audit:** Restricted document(s) `{', '.join(res.blocked_doc_ids)}` "
+                f"were withheld BEFORE vector & BM25 scoring for role **`{ROLE_LABELS.get(sandbox_role, sandbox_role)}`**. "
+                "Zero restricted text reached the LLM. Switch role to `HR Staff` or `IT Admin` above to compare!"
+            )
 
         if res.chunks:
             st.markdown("**Top Ranked Chunks (Hybrid Dense + BM25 → RRF Fusion):**")
@@ -1493,6 +1598,12 @@ with tab_kb:
                         "Keywords (comma-separated)",
                         value=", ".join(target_entry.get("keywords", [])),
                     )
+                edit_roles = st.multiselect(
+                    "Allowed SSO Roles (Pre-Retrieval RBAC)",
+                    list(VALID_ROLES),
+                    default=normalize_allowed_roles(target_entry.get("allowed_roles")),
+                    format_func=lambda r: ROLE_LABELS.get(r, r),
+                )
                 edit_content = st.text_area("Authoritative Policy Content", value=target_entry["content"], height=160)
                 edit_questions = st.text_area(
                     "Sample Employee Questions (one per line)",
@@ -1507,6 +1618,7 @@ with tab_kb:
                         "domain": edit_domain,
                         "category": edit_category.strip() or target_entry["category"],
                         "title": edit_title.strip() or target_entry["title"],
+                        "allowed_roles": normalize_allowed_roles(edit_roles),
                         "keywords": [k.strip() for k in edit_keywords.split(",") if k.strip()],
                         "content": edit_content.strip(),
                         "sample_questions": [q.strip() for q in edit_questions.splitlines() if q.strip()],
@@ -1531,6 +1643,12 @@ with tab_kb:
                 with a_col2:
                     new_title = st.text_input("Title", placeholder="e.g., Generative AI Coding Assistant Guidelines")
                     new_keywords = st.text_input("Keywords (comma-separated)", placeholder="copilot, ai tools, code assistant")
+                new_roles = st.multiselect(
+                    "Allowed SSO Roles (Pre-Retrieval RBAC)",
+                    list(VALID_ROLES),
+                    default=list(VALID_ROLES),
+                    format_func=lambda r: ROLE_LABELS.get(r, r),
+                )
                 new_content = st.text_area(
                     "Authoritative Policy Content",
                     placeholder="Write the complete operational rules, caps, URLs, and approval steps...",
@@ -1552,6 +1670,7 @@ with tab_kb:
                             "domain": new_domain,
                             "category": new_category.strip() or "General",
                             "title": new_title.strip(),
+                            "allowed_roles": normalize_allowed_roles(new_roles),
                             "keywords": [k.strip() for k in new_keywords.split(",") if k.strip()],
                             "content": new_content.strip(),
                             "sample_questions": [q.strip() for q in new_questions.splitlines() if q.strip()],
@@ -1601,8 +1720,14 @@ with tab_kb:
 
     st.caption(f"Showing {len(matching_policies)} of {len(kb_entries)} policies")
     for entry in matching_policies:
-        with st.expander(f"**{entry['id']}** · {entry['title']}  — _{entry['domain']}_"):
-            st.caption(f"Category: {entry['category']} · Keywords: {', '.join(entry.get('keywords', []))}")
+        entry_roles = normalize_allowed_roles(entry.get("allowed_roles"))
+        is_restr = set(entry_roles) != set(VALID_ROLES)
+        role_badge = f" · 🔒 Restricted ({', '.join(entry_roles)})" if is_restr else ""
+        with st.expander(f"**{entry['id']}** · {entry['title']}  — _{entry['domain']}_{role_badge}"):
+            st.caption(
+                f"Category: {entry['category']} · Allowed Roles: `{', '.join(entry_roles)}` · "
+                f"Keywords: {', '.join(entry.get('keywords', []))}"
+            )
             st.write(entry["content"])
             if entry.get("sample_questions"):
                 st.markdown("**Sample Employee Questions:**")

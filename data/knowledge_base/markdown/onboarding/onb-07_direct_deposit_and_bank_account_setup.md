@@ -3,6 +3,7 @@
 - **Document ID**: `ONB-07`
 - **Domain**: Onboarding
 - **Category**: Compensation & Payroll
+- **Allowed Roles**: `employee, hr_staff, it_admin`
 - **Keywords**: direct deposit setup, bank account, payroll setup, routing number
 
 ## Policy & Procedure Details
