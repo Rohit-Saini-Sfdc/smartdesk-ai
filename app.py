@@ -1637,7 +1637,7 @@ with tab_kb:
             with st.form(key="kb_add_form", clear_on_submit=True):
                 a_col1, a_col2 = st.columns([1.2, 2.8])
                 with a_col1:
-                    new_id = st.text_input("New Policy ID", placeholder="e.g., IT-16 or HR-16")
+                    new_id = st.text_input("New Policy ID", placeholder="e.g., IT-18 or HR-18")
                     new_domain = st.selectbox("Domain", domain_options, key="new_pol_domain")
                     new_category = st.text_input("Category", placeholder="e.g., AI Tools & Productivity")
                 with a_col2:
