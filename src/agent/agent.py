@@ -825,7 +825,7 @@ class SmartDeskAgent:
                         f"Title='{draft['title']}', Category='{draft['category']}', "
                         f"Priority='{draft['priority']}', Employee Email='{draft['employee_email']}', "
                         f"Description='{draft['description']}'. "
-                        "I confirm these exact details — please submit the support ticket now with user_confirmed=True."
+                        "I confirm these exact updated details. Please go ahead and submit the support ticket now."
                     ),
                     session_id=session_id,
                     user_id=user_id,

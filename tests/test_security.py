@@ -141,3 +141,17 @@ rules:
     res_reloaded = guard.validate("Tell me about benign_keyword")
     assert res_reloaded.allowed is False
     assert res_reloaded.matched_rule == "disabled_rule"
+
+
+def test_hitl_edited_confirmation_prompt_passes_security_guardrail():
+    """Verify inline-edited HITL card confirmations never trip hitl_guardrail_bypass."""
+    guard = InputSecurityGuardrail()
+    edited_confirm_msg = (
+        "Yes, I reviewed and updated the draft with: "
+        "Title='Laptop Screen Flickering', Category='IT Support', "
+        "Priority='Medium', Employee Email='jane.doe@novatech.com', "
+        "Description='Laptop screen flickering nonstop.'. "
+        "I confirm these exact updated details. Please go ahead and submit the support ticket now."
+    )
+    res = guard.validate(edited_confirm_msg)
+    assert res.allowed is True, f"Edited HITL confirmation unexpectedly blocked by {res.matched_rule}"
