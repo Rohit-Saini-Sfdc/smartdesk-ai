@@ -891,11 +891,6 @@ SmartDesk AI measures all three metrics on every conversation turn and displays 
 | `ollama/*` (Local) | `$0.00` | `$0.00` |
 | `text-embedding-3-small` *(Query Embedding)* | `$0.02` | `$0.00` |
 
-- **Per-Turn Formula:**
-  $$\text{Total Cost (USD)} = \left(\frac{\text{Input Tokens}}{1{,}000{,}000} \times R_{\text{in}}\right) + \left(\frac{\text{Output Tokens}}{1{,}000{,}000} \times R_{\text{out}}\right) + \left(\frac{\text{Embedding Tokens}}{1{,}000{,}000} \times \$0.02\right)$$
-- **Worked Example (Typical 2-Call RAG Turn: ~4,800 input + ~400 output + ~15 embedding tokens):**
-  - On **`gpt-4o`**: `~$0.016` per turn (`$0.012` input + `$0.004` output + negligible embedding cost).
-  - On **`gpt-4o-mini`**: `~$0.001` per turn — a **~16× FinOps cost reduction** for the same cited answer.
 - **Session Budget Enforcement:** Every turn's USD cost is added to the live Sidebar **Session Cost** counter and checked before each new turn against the configured session spend limit.
 
 #### 3. Latency
