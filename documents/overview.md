@@ -46,7 +46,7 @@ flowchart LR
 | **Pre-Retrieval RBAC Zero-Leak Rate** | 6 restricted HR/IT queries asked as unauthorized Employee | **100.0%** (**0 leaks**) |
 | **Faithfulness & Answer Relevancy** | 16-query GPT-4o LLM-as-a-Judge | **1.000** / **1.000** |
 | **Citation Accuracy & Zero Hallucination** | 16-query GPT-4o LLM-as-a-Judge | **100.0%** |
-| **HITL Restraint & Automated Tests** | Pytest (RBAC, privacy, access, ticketing, agent, E2E, security, FAQ, UI) | **100.0%** · **71/71 passing** |
+| **HITL Restraint & Automated Tests** | Pytest (RBAC, privacy, access, ticketing, agent, E2E, security, FAQ, UI) | **100.0%** · **73/73 passing** |
 
 *(Honest engineering caveat: retrieval confidence thresholds were calibrated on our synthetic benchmark corpus; evaluating against a held-out set of real employee pilot queries is the first post-pilot validation step.)*
 
@@ -441,7 +441,7 @@ flowchart TD
 | **Distributed Tracing** | **GCP Cloud Trace** (native ADK OTel) | Turn waterfall, GPT-4o latency, token usage, and every tool span. |
 | **Structured Logs & Alerts** | **GCP Cloud Logging** + **Monitoring** | JSON per turn (`session_id`, `tools`, `confidence`, `escalation`, `latency_ms`) + P95 alerts. |
 | **Prompt Replay (Live)** | **LangSmith** (`@traceable`) | Live multi-turn chain replay in project `smartdesk-ai` when `LANGSMITH_TRACING=true`. |
-| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 130-query retrieval + RBAC stats, 16-query LLM Judge stats, 71 automated tests. |
+| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 130-query retrieval + RBAC stats, 16-query LLM Judge stats, 73 automated tests. |
 | **Self-Improvement Feedback Loop** | Tab 1 **👍 / 👎** + `src/feedback.py` (`feedback.db`) + Tab 3 Triage | Captures user rating, issue category, note, query, AI answer, model, RAG confidence & sources; exports **CSV reports** and **JSON regression eval candidates** + emits Cloud Logging telemetry. |
 | **Dynamic Trending FAQs (30d)** | `src/faq_analytics.py` (`analytics.db`) + Sidebar + Tab 3 Analytics | Groups differently phrased questions by #1 matched `doc_id` (1×/session, rolling 30d, excludes blocks/escalations) and displays PII-safe canonical questions with frequency badges (`3×`) + CSV export. |
 
@@ -532,12 +532,13 @@ This runbook mirrors the **13-slide interactive presentation deck** ([`smartdesk
   5. **Cross-Role Isolation (Bonus 15s):** Stay on **`HR Staff (People Ops)`** and paste:
      > `What is the dual-custody procedure for emergency break-glass Okta Super Admin access?`
      - **Point out:** `IT-16` is filtered out (`🛡️ RBAC Withheld: IT-16` + **`🔒 Restricted Documents Filtered`** banner) — even HR Staff cannot view IT break-glass runbooks!
-  6. **Ticket Ownership Privacy Check:**
-     - Switch Sidebar **Simulated SSO Role** back to **`Employee (Standard)`** (email `jane.doe@novatech.com`).
-     - Paste:
+  6. **Ticket Ownership Privacy Check (Tab 1 Chat + Tab 2 Dashboard!):**
+     - Switch Sidebar **Simulated SSO Role** back to **`Employee (Standard)`** (email `jane.doe@novatech.com` or `rosaini@novatech.com`).
+     - In **Tab 1**, paste:
        > `What is the status of HR-1092?`
      - **Point out:** Returns **`access_denied`** — refuses to reveal Alex Smith's confidential parental leave ticket (zero title, status, or owner leaked).
-     - *(Optional 10s)* Switch back to **`HR Staff (People Ops)`** and re-ask `What is the status of HR-1092?` → **Allowed** for privileged HR ops!
+     - **Open Tab 2 (`🎫 Ticket Management Dashboard`):** Point out the blue **`🔒 Employee Privacy Scope`** banner — Tab 2 strictly filters KPIs, list, and `?id=` deep-links to **only your own email's tickets** (colleague tickets like Alex Smith's `HR-1092` are completely hidden!).
+     - *(Optional 10s)* Flip Sidebar **SSO Role Profile** → **`HR Staff (People Ops)`**: Tab 2 immediately flips to **`🛡️ Privileged Ops Queue`** showing full cross-employee visibility (and re-asking `HR-1092` in Tab 1 is now allowed!).
 - **Presenter Talking Point:** *"Notice how realistic this is for real enterprises: restricted chunks never enter ChromaDB's scoring graph, never enter the Employee BM25 index, and never enter GPT-4o's prompt window — yet authorized public policies still get synthesized normally alongside a transparent notice naming which restricted documents were excluded. And switching SSO roles in the sidebar updates permissions immediately while typed chat spoofs are always denied."*
 - **Cleanup Before Returning to Slide 8:** Switch Sidebar **Simulated SSO Role** back to **`Employee (Standard)`** and click **`🔄 New Conversation`**.
 
@@ -558,10 +559,11 @@ This runbook mirrors the **13-slide interactive presentation deck** ([`smartdesk
   3. **Verify Live GitHub Issue Creation:**
      - Point out the green confirmation card showing the newly created live **GitHub Issue ID** (e.g., **`GH-2`**), Expected SLA, and clickable GitHub URL.
      - Click the link (or switch to **Browser Tab 2** on GitHub Issues) to show the real issue live in `Rohit-Saini-Sfdc/smartdesk-ai` with auto-applied labels (`smartdesk-ai`, category, priority).
-  4. **Two-Way Sync in Tab 2 + Session Memory in Tab 1:**
+  4. **Two-Way Sync & Role-Scoped View in Tab 2 + Session Memory in Tab 1:**
      - Open **Tab 2 (`🎫 Ticket Management Dashboard`)** → confirm header displays **`Active Backend: GitHub Issues (Rohit-Saini-Sfdc/smartdesk-ai) + Local SQLite Fallback`**.
-     - Expand your new **`GH-*`** issue (or **`GH-1`**) → type a quick technician update in **💬 Post Comment** (e.g., `Loaner MacBook staged at IT Desk — ready for pickup.`) and submit.
-     - Return to **Tab 1** and paste:
+     - Notice that as **`Employee (Standard)`**, Tab 2 enforces **`🔒 Employee Privacy Scope`** showing **only** `jane.doe@novatech.com`'s tickets (including your newly created `GH-*` issue — never colleagues' tickets!). *(Optionally flip Sidebar Role to **`IT Admin (Privileged)`** to show the **`🛡️ Privileged Ops Queue`** and post as `IT Service Desk`.)*
+     - Expand your new **`GH-*`** issue → type a quick update in **💬 Post Comment** (e.g., `Loaner MacBook staged at IT Desk — ready for pickup.`) and submit.
+     - Return to **Tab 1** (switch back to `Employee (Standard)` if you toggled) and paste:
        > `Can you check the status of my tickets now?`
      - **Point out:** SmartDesk recalls `jane.doe@novatech.com` from session memory (**does not re-ask for email**) and displays the new `GH-*` ticket along with the live technician comment!
 - **Presenter Talking Point:** *"No silent ticket creation, no hallucinated fixes, and zero double-work for IT: the employee stays in control via the editable card, the technician receives full KB search context inside GitHub Issues, and updates sync two-way in real time."*
@@ -624,11 +626,11 @@ This runbook mirrors the **13-slide interactive presentation deck** ([`smartdesk
      - Switch back to **Browser Tab 1 → Tab 3 (`📚 Knowledge Base & Observability`)** and scroll to the top metrics:
        - **Retrieval + RBAC Scorecard (130q):** `99.06% Hit@1`, `100.0% Hit@3`, `0.9953 MRR`, `100.0% Gap Recall (18/18)`, **`0 RBAC Leaks`**.
        - **Generation Scorecard (16q LLM-as-a-Judge):** `1.000 Faithfulness`, `1.000 Answer Relevancy`, `100.0% Citation Accuracy`, `0% Hallucination`.
-  3. **Interactive Role-Aware 3-Zone Sandbox (30-Second Proof):**
+  3. **Interactive Role-Aware 3-Zone Sandbox & Post-Retrieval Breakdown (30-Second Proof):**
      - Open **`🔎 Live Hybrid Search & 3-Zone Confidence Gate Sandbox`** in Tab 3.
-     - Paste `What are the 2026 salary bands for a Senior Software Engineer?` with Role = **`Employee`** → shows the **`🛡️ Pre-Retrieval RBAC Filter`** warning naming **`2026 Engineering & Corporate Compensation Salary Bands (HR-16)`** (excluded before scoring!) while scoring only authorized docs.
-     - Flip the sandbox Role dropdown to **`HR Staff`** and click Search → warning disappears and **`HR-16`** jumps to **`#1`** (**`🟢 High — Answer from KB`**, `~91%`, Dense `#1`, BM25 `#1`)!
-     - *(Optional)* Paste `Can I take a 9-month unpaid sabbatical?` → shows **`🔴 Low — Escalate to Ticket`** (`~15%` confidence).
+     - Paste `What are the 2026 salary bands for a Senior Software Engineer?` with Role = **`Employee`** → shows **`🔴 Low — Escalate to Ticket`** (`35.0%`), the **`🛡️ Pre-Retrieval RBAC Filter`** warning naming **`2026 Engineering & Corporate Compensation Salary Bands (HR-16)`**, and the **`🧮 Post-Retrieval Confidence & Gate Decision Breakdown`** explaining exactly why the 3 weak candidates were **DROPPED (`sources: []`)** before calling the LLM!
+     - Flip the sandbox Role dropdown to **`HR Staff`** and click Search → warning disappears, **`HR-16`** jumps to **`#1`** (**`🟢 High — Answer from KB`**, `89.6%`), and the breakdown shows the exact 3-signal formula (`0.40·RRF + 0.40·Dense + 0.20·BM25`) keeping all 3 chunks!
+     - *(Optional)* Paste `Can I take a 9-month unpaid sabbatical?` → shows **`🔴 Low — Escalate to Ticket`** (`15.0%` Known Knowledge-Gap Rule).
 - **Presenter Talking Point:** *"Every metric on Slide 11 is backed by live, reproducible tooling — both externally in LangSmith and Cloud Trace, and right inside Tab 3 so IT and InfoSec can test any policy or role boundary before rolling out changes."*
 - **Return to Slides 12 & 13:** Present Cloud Deployment (Streamlit Zero-Docker vs. GCP Split `Dockerfile` + `deploy/`), Pilot Alignment Decisions, and Q&A!
 
@@ -771,12 +773,13 @@ flowchart TD
 
 ---
 
-### Demo 6 — Live Ticket Dashboard, Two-Way GitHub Sync & Deep-Link Routing (Tab 2)
+### Demo 6 — Role-Scoped Ticket Dashboard, Two-Way GitHub Sync & Deep-Link Routing (Tab 2)
 
-1. Open **Tab 2 (`🎫 Ticket Management Dashboard`)** → show **`Active Backend: GitHub Issues (Rohit-Saini-Sfdc/smartdesk-ai) + Local SQLite Fallback`**.
-2. Expand **`GH-1`** (or your newly created `GH-*` ticket) → show live **Technician & Activity Comments**, click **Open Ticket Link** (opens directly on GitHub Issues; SQLite tickets use host-aware `?tab=tickets&id=...` links with zero `localhost` URLs!).
-3. Post a technician reply via **💬 Post Comment** → confirm it posts live to GitHub Issues and appears immediately when queried in Tab 1.
-4. Test **Deep-Link Routing**: navigate directly to `https://smartdesk-ai-novatech.streamlit.app/?tab=tickets&id=IT-2847` → auto-opens **Tab 2**, filters to `IT-2847`, and expands it automatically.
+1. Open **Tab 2 (`🎫 Ticket Management Dashboard`)** as **`Employee (Standard)`** (e.g., `rosaini@novatech.com` or `jane.doe@novatech.com`) → point out **`🔒 Employee Privacy Scope`**: KPIs and ticket list strictly show **only** tickets matching your email (colleague tickets like `HR-1092` are hidden; deep-linking to another user's ID shows **`🔒 Access Restricted`**).
+2. Switch Sidebar **SSO Role Profile** → **`IT Admin (Privileged)`** or **`HR Staff (People Ops)`** → Tab 2 immediately switches to **`🛡️ Privileged Ops Queue`** showing full cross-employee visibility and **`Active Backend: GitHub Issues (Rohit-Saini-Sfdc/smartdesk-ai) + Local SQLite Fallback`**.
+3. Expand **`GH-1`** (or your newly created `GH-*` ticket) → show live **Technician & Activity Comments**, click **Open Ticket Link** (opens directly on GitHub Issues; SQLite tickets use host-aware `?tab=tickets&id=...` links with zero `localhost` URLs!).
+4. Post a technician reply via **💬 Post Comment** → confirm it posts live to GitHub Issues and appears immediately when queried in Tab 1.
+5. Test **Deep-Link Routing**: navigate directly to `https://smartdesk-ai-novatech.streamlit.app/?tab=tickets&id=IT-2847` (signed in as `jane.doe@novatech.com` or privileged ops) → auto-opens **Tab 2**, filters to `IT-2847`, and expands it automatically.
 
 ---
 

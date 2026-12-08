@@ -49,3 +49,23 @@ def test_streamlit_hybrid_search_sandbox_interaction(monkeypatch):
     gate_metrics = [m for m in at.metric if m.label == "Gate Decision"]
     assert len(gate_metrics) == 1
     assert "Answer" in gate_metrics[0].value
+
+
+def test_tab2_ticket_dashboard_enforces_employee_privacy(monkeypatch):
+    """Verify Tab 2 hides colleague tickets for Employee role and reveals full queue for HR Staff."""
+    monkeypatch.setenv("APP_ACCESS_CODE", "")
+    monkeypatch.setenv("ALLOWED_EMAILS", "")
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    at.run()
+    assert not at.exception
+
+    # Default anonymous Employee sees 0 tickets (colleague tickets hidden)
+    total_metric = next(m for m in at.metric if m.label == "Total Tickets")
+    assert total_metric.value == "0"
+
+    # Switch SSO Role Profile in sidebar to HR Staff -> sees full cross-employee ops queue
+    role_box = next(sb for sb in at.sidebar.selectbox if "SSO Role Profile" in (sb.label or ""))
+    role_box.set_value("hr_staff").run()
+    assert not at.exception
+    total_metric_hr = next(m for m in at.metric if m.label == "Total Tickets")
+    assert int(total_metric_hr.value) >= 1

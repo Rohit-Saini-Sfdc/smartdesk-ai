@@ -1025,7 +1025,37 @@ with tab_tickets:
         if st.button("🔄 Refresh", key="refresh_tickets", use_container_width=True):
             st.rerun()
 
-    all_tickets = ticketing.list_all_tickets(limit=100)
+    active_role_t2 = normalize_user_role(st.session_state.get("user_role", "employee"))
+    active_email_t2 = (
+        st.session_state.get("sidebar_email")
+        or current_state.get("employee_email")
+        or ""
+    ).strip().lower()
+    is_privileged_ops_t2 = active_role_t2 in ("hr_staff", "it_admin")
+
+    raw_tickets = ticketing.list_all_tickets(limit=100)
+    if is_privileged_ops_t2:
+        all_tickets = raw_tickets
+        st.success(
+            f"🛡️ **Privileged Ops Queue ({ROLE_LABELS.get(active_role_t2, active_role_t2)}):** "
+            f"Full cross-employee visibility enabled ({len(all_tickets)} tickets)."
+        )
+    elif active_email_t2:
+        all_tickets = [
+            t for t in raw_tickets
+            if (t.employee_email or "").strip().lower() == active_email_t2
+        ]
+        st.info(
+            f"🔒 **Employee Privacy Scope:** Showing only tickets belonging to **`{active_email_t2}`** "
+            f"({len(all_tickets)} found). Colleague tickets are hidden for standard employees — "
+            "switch **SSO Role Profile** to **HR Staff** or **IT Admin** in the sidebar for full ops queue visibility."
+        )
+    else:
+        all_tickets = []
+        st.info(
+            "🔒 **Employee Privacy Scope:** Enter your **Corporate Email** in the sidebar "
+            "(or share it in Tab 1 chat) to view your own support tickets. Colleague tickets are hidden for standard employees."
+        )
 
     # Top KPI strip
     total_cnt = len(all_tickets)
@@ -1090,7 +1120,13 @@ with tab_tickets:
         filtered.append(t)
 
     if not filtered:
-        st.info("No tickets match the current filters.")
+        if query_ticket_id and not is_privileged_ops_t2:
+            st.warning(
+                f"🔒 **Access Restricted:** Ticket **`{query_ticket_id}`** is not visible under your current "
+                "Employee role/email. You can only view your own support tickets unless signed in as HR Staff or IT Admin."
+            )
+        else:
+            st.info("No tickets match the current filters.")
     else:
         for t in filtered:
             expanded_default = bool(query_ticket_id and query_ticket_id.upper() == t.ticket_id.upper())
@@ -1127,10 +1163,15 @@ with tab_tickets:
                         )
 
                 # Inline Add Comment form
+                default_author = (
+                    ("HR People Ops" if active_role_t2 == "hr_staff" else "IT Service Desk")
+                    if is_privileged_ops_t2
+                    else (active_email_t2 or "Employee")
+                )
                 with st.form(key=f"comment_form_{t.ticket_id}", clear_on_submit=True):
                     c_col1, c_col2 = st.columns([1.3, 3.2])
                     with c_col1:
-                        author_name = st.text_input("Author", value="IT Service Desk", key=f"author_{t.ticket_id}")
+                        author_name = st.text_input("Author", value=default_author, key=f"author_{t.ticket_id}")
                     with c_col2:
                         note_text = st.text_input(
                             "Add update / comment",

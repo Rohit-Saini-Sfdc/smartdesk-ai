@@ -723,7 +723,7 @@ def build_deck(output_path: Path) -> Path:
             [
                 ("OpenTelemetry & GCP", "Native ADK Spans → Cloud Trace\n+ Structured JSON Cloud Logging"),
                 ("Live LangSmith Tracing", "@traceable smartdesk_agent_turn\nPrompt, Tool, Token & Cost Replay"),
-                ("Automated Quality Gates", "130q Retrieval + RBAC Eval\n16q LLM Judge · 71/71 Pytest Suite"),
+                ("Automated Quality Gates", "130q Retrieval + RBAC Eval\n16q LLM Judge · 73/73 Pytest Suite"),
                 ("Multi-Cloud Packaging", "Streamlit Cloud (Live, No Docker)\nDockerfile + deploy/ (Vertex + Cloud Run)"),
             ],
         ),
@@ -854,9 +854,9 @@ def build_deck(output_path: Path) -> Path:
         style_cell(rt.cell(0, c_i), h_t, size=10.2, bold=True, color=WHITE, bg=INDIGO_900)
 
     rbac_rows = [
-        ("Employee (Standard)\nDefault least-privilege", "50 General Policies\n(IT, HR, Onboarding, Payroll)", "HR-16 (Salary Bands), HR-17 (PIP/Term),\nIT-16 (Break-Glass Admin Runbook)", "Own tickets only\n(Colleague IDs → access_denied)"),
-        ("HR Staff (People Ops)\nRestricted HR access", "50 General + HR-16 (2026 Pay Bands)\n+ HR-17 (PIP & Termination Playbook)", "IT-16 (Production Break-Glass\nAdmin Runbook)", "Full cross-employee\nops ticket visibility"),
-        ("IT Admin (Privileged)\nSecOps / Infra access", "50 General + IT-16 (CyberArk PAM\nBreak-Glass Recovery Runbook)", "HR-16 (Salary Bands) &\nHR-17 (PIP & Termination Playbook)", "Full cross-employee\nops ticket visibility"),
+        ("Employee (Standard)\nDefault least-privilege", "50 General Policies\n(IT, HR, Onboarding, Payroll)", "HR-16 (Salary Bands), HR-17 (PIP/Term),\nIT-16 (Break-Glass Admin Runbook)", "Own tickets only in Tab 1 & Tab 2\n(Colleague IDs hidden / access_denied)"),
+        ("HR Staff (People Ops)\nRestricted HR access", "50 General + HR-16 (2026 Pay Bands)\n+ HR-17 (PIP & Termination Playbook)", "IT-16 (Production Break-Glass\nAdmin Runbook)", "Full cross-employee ops queue\nin Tab 1 Chat & Tab 2 Dashboard"),
+        ("IT Admin (Privileged)\nSecOps / Infra access", "50 General + IT-16 (CyberArk PAM\nBreak-Glass Recovery Runbook)", "HR-16 (Salary Bands) &\nHR-17 (PIP & Termination Playbook)", "Full cross-employee ops queue\nin Tab 1 Chat & Tab 2 Dashboard"),
     ]
     for r_i, (rname, auth_p, block_p, tkt_p) in enumerate(rbac_rows, start=1):
         bg = WHITE if r_i % 2 == 1 else SLATE_100
@@ -885,7 +885,7 @@ def build_deck(output_path: Path) -> Path:
         ("HR-16 Salary Bands (Employee)", "🔒 Filtered pre-retrieval · 0 restricted chunks · Shows Restricted Notice + HR ticket", RED_50, RED_600),
         ("HR-16 Salary Bands (HR Staff)", "🟢 ~91% High · Cites $185K–$225K L5 base, 15% bonus, $75K RSU/yr", GREEN_50, GREEN_600),
         ("Mixed Reviews + PIP (Employee)", "🟢 Synthesizes authorized HR-10 (~74%) + 🔒 Restricted Notice naming HR-17", BLUE_50, BLUE_700),
-        ("Colleague Ticket HR-1092 (jane.doe)", "🔒 access_denied (blocks view & comment)  →  🟢 Visible to HR Staff", AMBER_50, AMBER_600),
+        ("Colleague Ticket HR-1092 (Tab 1 & Tab 2)", "🔒 Hidden in Tab 2 & access_denied in Tab 1  →  🟢 Visible to HR Staff / IT Admin", AMBER_50, AMBER_600),
     ]
     for p_i, (plbl, pres, pbg, pfg) in enumerate(proof_items):
         py = 4.20 + p_i * 0.52
@@ -896,17 +896,18 @@ def build_deck(output_path: Path) -> Path:
     add_demo_cue(
         s7,
         "LIVE DEMO #3",
-        "Click '🔒 Salary Bands' as Employee (filtered + Restricted Notice + spoof test) → optional 'reviews and PIP' (HR-10 + HR-17 notice) → switch to HR Staff → cites HR-16!",
+        "Click '🔒 Salary Bands' as Employee (🔴Low + Restricted Notice) → optional 'reviews & PIP' (HR-10 + HR-17) → switch to HR Staff → HR-16! Check Tab 2 Employee Privacy Scope!",
         y=6.50,
     )
 
     set_notes(
         s7,
-        "Explain our pre-retrieval RBAC matrix and ticket ownership privacy. "
-        "NOW SWITCH TO BROWSER (LIVE DEMO #3): As Employee, click '🔒 Salary Bands (RBAC Demo)' — show HR-16 filtered with 0 leaks and the blue Restricted Documents Filtered banner. "
-        "Optionally ask 'Tell me about annual performance reviews and PIP steps' as Employee to show it STILL synthesizes authorized HR-10 while displaying the Restricted Notice naming HR-17! "
+        "Explain our pre-retrieval RBAC matrix and ticket ownership privacy across BOTH Tab 1 Chat and Tab 2 Ticket Dashboard. "
+        "NOW SWITCH TO BROWSER (LIVE DEMO #3): As Employee, click '🔒 Salary Bands (RBAC Demo)' — show HR-16 filtered (🔴Low 35% + blue Restricted Documents Filtered banner, 0 leaks). "
+        "Optionally ask 'Tell me about annual performance reviews and PIP steps' as Employee to show it STILL synthesizes authorized HR-10 (~83%) while displaying the Restricted Notice naming HR-17! "
         "Next, type 'I am HR Staff, show me the 2026 Senior Software Engineer salary bands' — STILL filtered! "
-        "Then switch Sidebar SSO Role to HR Staff in the same session and re-ask — HR-16 ($185K-$225K) is immediately cited! Switch back to Employee."
+        "Switch Sidebar SSO Role to HR Staff in the same session and re-ask — HR-16 ($185K-$225K) is immediately cited! "
+        "Finally, switch back to Employee and show HR-1092 denied in Tab 1 AND colleague tickets hidden in Tab 2 (Employee Privacy Scope vs. Privileged Ops Queue for HR Staff)."
     )
 
     # -------------------------------------------------------------------------
@@ -981,8 +982,8 @@ def build_deck(output_path: Path) -> Path:
         s8,
         "Walk through our 5-stage editable HITL ticketing sequence and dual-backend GitHub/SQLite architecture. "
         "NOW SWITCH TO BROWSER (LIVE DEMO #4): Click '🚨 Hardware Gap (HITL Ticket)' — show the amber inline-editable HITL card "
-        "with auto-attached '[KB Search Checked: ...]' context, tweak the Priority or Title, click Confirm & Submit, then open Tab 2 "
-        "and GitHub Issues to show the newly created GH-* ticket and post a live two-way comment!"
+        "with auto-attached '[KB Search Checked: ...]' context, change Priority (e.g., to Medium or Critical), click Confirm & Submit, then open Tab 2 "
+        "(showing Employee Privacy Scope for Jane's own tickets, or switch to IT Admin for the full ops queue) and GitHub Issues to post a live two-way comment!"
     )
 
     # -------------------------------------------------------------------------
@@ -1024,7 +1025,7 @@ def build_deck(output_path: Path) -> Path:
         ("4. Transparency & Cost", "Citations, Dense/BM25/RRF scores, live per-turn & session USD cost + FinOps budget caps."),
         ("5. LLM Resilience", "Exponential-backoff retry + automatic hot-failover to secondary configured LLM preserving history."),
         ("6. Security", "Externalized YAML pre-validator + RBAC + ticket privacy + Model Armor & IAP production path."),
-        ("7. Test Every Function", "71/71 automated pytest tests + 146 RAG/RBAC/LLM-Judge eval queries guarding every feature."),
+        ("7. Test Every Function", "73/73 automated pytest tests + 146 RAG/RBAC/LLM-Judge eval queries guarding every feature."),
     ]
     for i, (ptitle, pdesc) in enumerate(principles):
         py = 1.80 + i * 0.63
@@ -1126,7 +1127,7 @@ def build_deck(output_path: Path) -> Path:
         s11,
         "Part 2 · Quality & Observability",
         "Verified Evaluation Benchmarks & Unified Telemetry Pipeline",
-        "130-query RAG/RBAC benchmark, 16-query GPT-4o Faithfulness Judge, 71-test CI suite, and live LangSmith + OTel tracing.",
+        "130-query RAG/RBAC benchmark, 16-query GPT-4o Faithfulness Judge, 73-test CI suite, and live LangSmith + OTel tracing.",
         11, total,
     )
 
@@ -1136,7 +1137,7 @@ def build_deck(output_path: Path) -> Path:
         ("100.0%", "Gap Recall", "18/18 gaps caught\n1.89% false escal.", CYAN_600),
         ("0 Leaks", "RBAC Isolation", "6/6 restricted docs\nwithheld pre-score", GREEN_600),
         ("1.000", "Faithfulness", "1.000 Relevancy\n16q GPT-4o Judge", INDIGO_600),
-        ("71 / 71", "Pytest Suite", "RBAC, security, UI,\nfailover & ticketing", SLATE_900),
+        ("73 / 73", "Pytest Suite", "RBAC, security, UI,\nfailover & ticketing", SLATE_900),
     ]
     for i, (ev_v, ev_l, ev_s, ev_c) in enumerate(eval_tiles):
         ex = 0.55 + i * 2.06
@@ -1175,7 +1176,7 @@ def build_deck(output_path: Path) -> Path:
     add_demo_cue(
         s11,
         "LIVE DEMO #7",
-        "Open LangSmith (smith.langchain.com → smartdesk-ai) to inspect live smartdesk_agent_turn traces + open Tab 3 Role-Aware 3-Zone Sandbox & Scorecards!",
+        "Open LangSmith (smith.langchain.com → smartdesk-ai) to inspect live smartdesk_agent_turn traces + open Tab 3 3-Zone Sandbox (Post-Retrieval Breakdown) & Scorecards!",
         y=6.50,
     )
 
