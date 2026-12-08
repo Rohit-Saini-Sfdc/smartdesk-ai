@@ -787,10 +787,10 @@ def build_deck(output_path: Path) -> Path:
 
     # Right: Formula, 3-Layer Defense, Live Incremental Re-Indexing
     add_accent_card(s6, 7.02, 1.36, 5.76, 1.40, accent_color=BLUE_600, fill_color=WHITE, border_color=SLATE_200, accent_side="top")
-    add_text(s6, 7.22, 1.48, 5.36, 0.24, "CALIBRATED 4-SIGNAL CONFIDENCE FORMULA", size=9.8, bold=True, color=BLUE_700)
+    add_text(s6, 7.22, 1.48, 5.36, 0.24, "PURE 3-SIGNAL CONFIDENCE FORMULA (DENSE + BM25 + RRF)", size=9.6, bold=True, color=BLUE_700)
     add_rect(s6, 7.22, 1.76, 5.36, 0.40, fill_color=BLUE_50, border_color=BLUE_200)
-    add_text(s6, 7.28, 1.84, 5.24, 0.24, "0.35·RRF_norm  +  0.30·DenseCosine  +  0.20·ParentOverlap  +  0.15·BM25_norm", size=9.4, bold=True, color=INDIGO_900, align=PP_ALIGN.CENTER)
-    add_text(s6, 7.22, 2.22, 5.36, 0.46, "Dense cosine = 1 − d/2 on ChromaDB unit-normalized vectors; offline mode shifts to 100% BM25.", size=9.0, color=SLATE_700)
+    add_text(s6, 7.28, 1.84, 5.24, 0.24, "0.40·RRF_norm   +   0.40·DenseCosine   +   0.20·BM25_norm", size=10.0, bold=True, color=INDIGO_900, align=PP_ALIGN.CENTER)
+    add_text(s6, 7.22, 2.22, 5.36, 0.46, "Dense cosine = 1 − d/2 on unit-normalized vectors; offline mode shifts to 55% RRF + 45% BM25.", size=9.0, color=SLATE_700)
 
     add_accent_card(s6, 7.02, 2.88, 5.76, 1.76, accent_color=INDIGO_600, fill_color=WHITE, border_color=SLATE_200, accent_side="top")
     add_text(s6, 7.22, 3.00, 5.36, 0.24, "3-LAYER ANTI-HALLUCINATION DEFENSE", size=9.8, bold=True, color=INDIGO_600)
@@ -798,7 +798,7 @@ def build_deck(output_path: Path) -> Path:
         s6, 7.22, 3.28, 5.36, 1.28,
         [
             ("Layer 1 · Gap Rules & RBAC Filter", "Pre-filters restricted docs (with notice) & catches adjacent-keyword gaps."),
-            ("Layer 2 · Statistical Weak-Signal Cap", "Caps confidence <=0.35 when dense, BM25 & parent overlap are all weak."),
+            ("Layer 2 · Statistical Weak-Signal Cap", "Caps confidence <=0.35 whenever both Dense (<0.42) and BM25 (<7.0) are weak."),
             ("Layer 3 · LLM Grounding Guardrail", "Prompts forbid inventing policy clauses — verified 1.000 Faithfulness."),
         ],
         size=9.4, space_after=4,

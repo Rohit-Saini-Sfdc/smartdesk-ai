@@ -192,7 +192,7 @@ def _cached_retriever(schema_version: str) -> HybridRetriever:
 
 
 def get_retriever() -> HybridRetriever:
-    return _cached_retriever("v3_pure_filter_rbac")
+    return _cached_retriever("v4_pure_dense_bm25_rrf")
 
 
 @st.cache_resource(show_spinner="Connecting Ticketing Service...")

@@ -46,7 +46,7 @@ flowchart LR
 | **Pre-Retrieval RBAC Zero-Leak Rate** | 6 restricted HR/IT queries asked as unauthorized Employee | **100.0%** (**0 leaks**) |
 | **Faithfulness & Answer Relevancy** | 16-query GPT-4o LLM-as-a-Judge | **1.000** / **1.000** |
 | **Citation Accuracy & Zero Hallucination** | 16-query GPT-4o LLM-as-a-Judge | **100.0%** |
-| **HITL Restraint & Automated Tests** | Pytest (RBAC, privacy, access, ticketing, agent, E2E, security, FAQ, UI) | **100.0%** · **70/70 passing** |
+| **HITL Restraint & Automated Tests** | Pytest (RBAC, privacy, access, ticketing, agent, E2E, security, FAQ, UI) | **100.0%** · **71/71 passing** |
 
 *(Honest engineering caveat: retrieval confidence thresholds were calibrated on our synthetic benchmark corpus; evaluating against a held-out set of real employee pilot queries is the first post-pilot validation step.)*
 
@@ -441,7 +441,7 @@ flowchart TD
 | **Distributed Tracing** | **GCP Cloud Trace** (native ADK OTel) | Turn waterfall, GPT-4o latency, token usage, and every tool span. |
 | **Structured Logs & Alerts** | **GCP Cloud Logging** + **Monitoring** | JSON per turn (`session_id`, `tools`, `confidence`, `escalation`, `latency_ms`) + P95 alerts. |
 | **Prompt Replay (Live)** | **LangSmith** (`@traceable`) | Live multi-turn chain replay in project `smartdesk-ai` when `LANGSMITH_TRACING=true`. |
-| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 130-query retrieval + RBAC stats, 16-query LLM Judge stats, 70 automated tests. |
+| **In-App & CI Quality** | Tab 1 Trace + Tab 3 Scorecards + Pytest | Live tool traces, 130-query retrieval + RBAC stats, 16-query LLM Judge stats, 71 automated tests. |
 | **Self-Improvement Feedback Loop** | Tab 1 **👍 / 👎** + `src/feedback.py` (`feedback.db`) + Tab 3 Triage | Captures user rating, issue category, note, query, AI answer, model, RAG confidence & sources; exports **CSV reports** and **JSON regression eval candidates** + emits Cloud Logging telemetry. |
 | **Dynamic Trending FAQs (30d)** | `src/faq_analytics.py` (`analytics.db`) + Sidebar + Tab 3 Analytics | Groups differently phrased questions by #1 matched `doc_id` (1×/session, rolling 30d, excludes blocks/escalations) and displays PII-safe canonical questions with frequency badges (`3×`) + CSV export. |
 
@@ -715,9 +715,9 @@ flowchart TD
     Gate -->|"Low < 0.38 / Knowledge Gap"| Block["Refuse to Guess -> Escalate to Editable HITL Ticket"]
 ```
 
-- **Confidence Formula:**
-  $$\text{Confidence} = 0.35 \cdot \text{RRF}_{\text{norm}} + 0.30 \cdot \text{DenseSim} + 0.20 \cdot \text{ParentOverlap} + 0.15 \cdot \text{BM25}_{\text{norm}}$$
-  *(Offline BM25-only fallback shifts weights to `0.50 RRF_norm + 0.30 ParentOverlap + 0.20 BM25_norm`. Worked example — `IT-02` VPN: `0.35(1.0) + 0.30(0.648) + 0.20(0.86) + 0.15(1.0) = 0.867` / `86.7%`.)*
+- **Confidence Formula (Pure Dense + BM25 + RRF):**
+  $$\text{Confidence} = 0.40 \cdot \text{RRF}_{\text{norm}} + 0.40 \cdot \text{DenseSim} + 0.20 \cdot \text{BM25}_{\text{norm}}$$
+  *(Weak-signal cap: if both `DenseSim < 0.42` and `BM25 < 7.0`, confidence caps at `<= 0.35` (`🔴Low`). Offline BM25-only fallback shifts weights to `0.55 RRF_norm + 0.45 BM25_norm`. Worked example — `IT-02` VPN: `0.40(1.0) + 0.40(0.648) + 0.20(1.0) = 0.859` / `85.9%`.)*
 - **API Calls per Turn:** Retrieval uses **0 generative LLM calls** (only 1 `text-embedding-3-small` call, ~\$0.000001). Agent turn uses **2 LLM calls** (Call #1 selects tool/query; Call #2 synthesizes final cited answer).
 
 ---
@@ -909,21 +909,20 @@ SmartDesk AI measures all three metrics on every conversation turn and displays 
 
 SmartDesk AI computes a **0%–100% Confidence Score** on every knowledge base search **before** the LLM writes a single word. Its job is to decide whether the retrieved policy genuinely answers the user's question or whether the agent should offer/escalate to a human support ticket instead of guessing.
 
-#### 1. Four Blended Signals (Hybrid Mode)
-Rather than trusting a single metric, the system blends **four complementary signals** on the top-ranked authorized policy:
+#### 1. Three Blended Signals (Pure Dense + BM25 + RRF)
+Rather than trusting a single search score, the system blends **three pure retrieval signals** on the top-ranked authorized policy:
 
 | Signal | Weight | What It Measures |
 | :--- | :---: | :--- |
-| **Hybrid Agreement (Normalized RRF)** | **35%** | Did **both** semantic vector search and BM25 keyword search rank this same policy near the very top? (`100%` means Rank #1 in both engines.) |
-| **Semantic Similarity (Dense Cosine)** | **30%** | How close is the *meaning* of the user's question to the policy's embedding vector (scale `0.0–1.0`, higher = closer meaning)? |
-| **Parent Policy Term Coverage** | **20%** | What share of the meaningful words in the user's question actually appear in the full parent policy document (title, body, keywords, and sample questions)? |
-| **Keyword Match Strength (Normalized BM25)** | **15%** | How strongly do rare, distinctive terms in the question match the policy in the isolated per-role BM25 index? |
+| **Hybrid Agreement (Normalized RRF)** | **40%** | Did **both** semantic vector search and BM25 keyword search rank this same policy near the very top? (`100%` means Rank #1 in both engines.) |
+| **Semantic Similarity (Dense Cosine)** | **40%** | How close is the *meaning* of the user's question to the policy's embedding vector (scale `0.0–1.0`, higher = closer meaning)? |
+| **Keyword Match Strength (Normalized BM25)** | **20%** | How strongly do rare, distinctive terms in the question match the policy in the isolated per-role BM25 index? |
 
-*(When running completely offline without an OpenAI embedding key, the system automatically shifts to BM25-only weights: **50% Rank + 30% Term Coverage + 20% BM25 Strength**.)*
+*(When running completely offline without an OpenAI embedding key, the system automatically shifts to BM25-only weights: **55% Rank + 45% BM25 Strength**.)*
 
 #### 2. Built-In Anti-Hallucination Safeguards (Before the Score Is Finalized)
 - **Known Knowledge-Gap Detector:** Certain out-of-scope requests (such as broken hardware, office parking, 9-month sabbaticals, or production AWS root access) share everyday words with valid policies. A dedicated gap check forces those straight to **Low (`15%`)** so they never trigger false answers.
-- **Weak-Signal Cap:** Because rank-based fusion (RRF) always crowns a "#1" document even when every document is a poor match, a weak-signal check caps confidence at **≤ 35%** whenever semantic similarity, BM25 score, and term coverage are all simultaneously weak.
+- **Weak-Signal Cap:** Because rank-based fusion (RRF) always crowns a "#1" document even when every remaining policy is a poor match, a weak-signal guard caps confidence at **≤ 35%** whenever **both** semantic similarity (`< 0.42`) and BM25 match (`< 7.0`) are weak — automatically routing unrelated queries to human ticket escalation.
 
 #### 3. How the Score Drives the 3-Zone Confidence Gate
 - **🟢 High (`≥ 58%`):** Strong match — the agent synthesizes a direct, grounded answer citing the authoritative policy source(s).

@@ -61,7 +61,7 @@ Capabilities engineered beyond the initial PRD to meet production security, FinO
 9. **Multi-Platform Cloud Deployment & OpenTelemetry GCP Observability (`deploy/`, `Dockerfile`)**:
    - Live **Streamlit Community Cloud** deployment (`st.secrets` auto-sync + cold-boot auto-indexing), portable Docker/Compose images, **Vertex AI Agent Engine + Cloud Run** Enterprise Split deployment scripts (Secret Manager wired), and native OpenTelemetry → **GCP Cloud Trace** & structured JSON **Cloud Logging**.
 10. **Expanded Verification & Guiding Principles Charter**:
-    - 7 formalized engineering principles (`documents/guiding_principles.md`) backed by **70 automated pytest tests** covering pre-retrieval RBAC, ticket ownership privacy, access control, ticketing, ADK tools, failover, FinOps cost math, YAML-backed adversarial security, off-topic refusal, Trending FAQs, feedback triage, live re-indexing, and headless Streamlit `AppTest` UI.
+    - 7 formalized engineering principles (`documents/guiding_principles.md`) backed by **71 automated pytest tests** covering pre-retrieval RBAC, ticket ownership privacy, access control, ticketing, ADK tools, failover, FinOps cost math, YAML-backed adversarial security, off-topic refusal, Trending FAQs, feedback triage, live re-indexing, and headless Streamlit `AppTest` UI.
 
 ---
 
@@ -114,7 +114,7 @@ flowchart TD
 | **Step 3** | Dual-Backend Ticketing Adapter | ✅ Complete | GitHub Issues REST API (502 retry + live comment sync) + host-aware SQLite failover · **10/10** tests passing |
 | **Step 4** | Google ADK Multi-Tool Agent | ✅ Complete | Provider-agnostic LiteLLM · 5 tools + HITL/RBAC/ticket-privacy/security/off-topic guardrails + secondary LLM failover + FinOps cost · **26/26** agent & RBAC tests |
 | **Step 5** | Streamlit Multi-Tab Web App | ✅ Complete | Chat + Editable HITL + SSO Role Switcher + 👍/👎 Feedback + 30d Trending FAQs, Ticket Dashboard (`?tab=tickets`), Admin LLM Hot-Swap & Live KB Re-Index, Portable Access Gate · **8/8** UI & access tests |
-| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **70/70** pytest passing |
+| **Step 6** | End-to-End Generation Eval & Suite | ✅ Complete | **1.000** Faithfulness · **1.000** Relevancy · **100.0%** Zero-Hallucination · **71/71** pytest passing |
 | **Step 7** | Cloud Deployment & Security | ✅ Live on Streamlit Cloud | Live at [smartdesk-ai-novatech.streamlit.app](https://smartdesk-ai-novatech.streamlit.app/) (GitHub Issues + LangSmith + Access Gate) + GCP Vertex AI Agent Engine & Cloud Run scripts ready |
 
 ---

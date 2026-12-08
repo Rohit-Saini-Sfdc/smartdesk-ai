@@ -493,23 +493,11 @@ class HybridRetriever:
             if len(retrieved_chunks) >= top_n:
                 break
 
-        # Compute normalized confidence in [0.0, 1.0]
+        # Compute normalized confidence in [0.0, 1.0] using pure Dense + BM25 + RRF signals
         if retrieved_chunks and not known_gap_matched:
             top_doc = retrieved_chunks[0]
             top_rrf = top_doc.score
             normalized_rrf = min(1.0, top_rrf / max_theoretical_rrf)
-
-            # Evaluate lexical overlap against the COMPLETE parent document + chunk text
-            parent_doc = self.doc_store.get(top_doc.doc_id) or {}
-            combined_doc_text = " ".join([
-                top_doc.text,
-                str(parent_doc.get("title", "")),
-                str(parent_doc.get("content", "")),
-                " ".join(parent_doc.get("keywords", [])),
-                " ".join(parent_doc.get("sample_questions", [])),
-            ])
-            parent_tokens = set(simple_tokenize(combined_doc_text))
-            content_overlap = len(set(content_words).intersection(parent_tokens)) / max(len(content_words), 1)
 
             # Check top BM25 strength for the winning document
             top_bm25 = 0.0
@@ -528,29 +516,26 @@ class HybridRetriever:
             bm25_norm = min(1.0, top_bm25 / 15.0)
 
             if self.has_real_embeddings:
-                # Require either strong semantic alignment, strong BM25 match, or solid lexical overlap
-                weak_signal = (
-                    top_dense_sim < 0.45 and top_bm25 < 8.0 and content_overlap < 0.35
-                ) or (content_overlap < 0.20 and top_dense_sim < 0.60)
-                if weak_signal:
-                    confidence = round(min(0.35, 0.5 * top_dense_sim + 0.5 * normalized_rrf * content_overlap), 3)
+                # Weak-signal guard: if BOTH semantic similarity AND BM25 keyword match are weak,
+                # cap confidence in the Low (< 0.38) zone so unrelated docs trigger ticket escalation.
+                if top_dense_sim < 0.42 and top_bm25 < 7.0:
+                    confidence = round(min(0.35, 0.50 * top_dense_sim + 0.25 * bm25_norm), 3)
                 else:
                     confidence = round(
                         min(
                             1.0,
-                            0.35 * normalized_rrf
-                            + 0.30 * top_dense_sim
-                            + 0.20 * content_overlap
-                            + 0.15 * bm25_norm,
+                            0.40 * normalized_rrf
+                            + 0.40 * top_dense_sim
+                            + 0.20 * bm25_norm,
                         ),
                         3,
                     )
             else:
-                # Offline BM25-only mode
-                if content_overlap < 0.35 or top_bm25 < 5.5:
-                    confidence = round(min(0.35, normalized_rrf * content_overlap), 3)
+                # Offline BM25-only mode (no OpenAI embeddings available)
+                if top_bm25 < 5.5:
+                    confidence = round(min(0.35, normalized_rrf * bm25_norm), 3)
                 else:
-                    confidence = round(0.5 * normalized_rrf + 0.3 * content_overlap + 0.2 * bm25_norm, 3)
+                    confidence = round(min(1.0, 0.55 * normalized_rrf + 0.45 * bm25_norm), 3)
         else:
             confidence = 0.15 if known_gap_matched else 0.0
 
