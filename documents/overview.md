@@ -479,14 +479,14 @@ This runbook mirrors the **13-slide interactive presentation deck** ([`smartdesk
 
 ### ▶ LIVE DEMO #1 — Access Control Lock Screen, Passcode Login & First UI Tour *(After Slide 3)*
 
-- **Goal:** Prove the app is protected at the front door with **`\$0` unauthenticated API spend**, demonstrate how invalid codes are rejected, then unlock the app and orient the audience to the 3-tab layout.
+- **Goal:** Prove the app is protected at the front door with **`$0` unauthenticated API spend**, demonstrate how invalid codes are rejected, then unlock the app and orient the audience to the 3-tab layout.
 - **Step-by-Step Instructions:**
   1. Switch to **Browser Tab 1** (`https://smartdesk-ai-novatech.streamlit.app/`).
   2. **Show the Lock Screen:** Point out the **`🔒 SmartDesk AI — Authorized Access Only`** card. Explain that `render_access_gate_if_needed()` runs and calls `st.stop()` **before** ChromaDB, OpenAI, or GitHub even initialize.
   3. **Test Invalid Passcode:** Type `wrong-code-123` into **Access Code** and click **Unlock**. Point out the immediate rejection banner — zero tokens consumed.
   4. **Sign In:** Clear the field, enter your secret `APP_ACCESS_CODE` (from Streamlit Cloud Secrets), and click **Unlock**.
   5. **30-Second UI Tour (Sidebar + 3 Tabs):**
-     - **Sidebar (top → bottom):** Simulated SSO Role selector (`Employee (Standard)`), Session Email (`jane.doe@novatech.com`), `⚡ Quick Demo Prompts`, `🔥 Trending FAQs (30d)`, **`📡 System Status`** (`Access Gate: 🔒 Active`, `GitHub Issues`, `LangSmith: 🟢 Active`, **`Session Cost: \$0.00000 (0 tokens)`**), and the **`🔒 Lock / Sign Out`** button at the bottom.
+     - **Sidebar (top → bottom):** Simulated SSO Role selector (`Employee (Standard)`), Session Email (`jane.doe@novatech.com`), `⚡ Quick Demo Prompts`, `🔥 Trending FAQs (30d)`, **`📡 System Status`** (`Access Gate: 🔒 Active`, `GitHub Issues`, `LangSmith: 🟢 Active`, **`Session Cost: $0.00000 (0 tokens)`**), and the **`🔒 Lock / Sign Out`** button at the bottom.
      - **Top Navigation:** Point out the 3 workspace tabs — **Tab 1 (`💬 AI Support Assistant`)**, **Tab 2 (`🎫 Ticket Management Dashboard`)**, and **Tab 3 (`📚 Knowledge Base & Observability`)**.
 - **Presenter Talking Point:** *"Notice we haven't spent a single fraction of a cent until we entered the passcode. For enterprise deployments, we can also whitelist by `ALLOWED_EMAILS`, Streamlit Private Sharing, or Google Cloud IAP SSO — and hard session caps (`MAX_SESSION_COST_USD` and `MAX_SESSION_QUERIES`) prevent anyone from running up a bill."*
 - **State Check Before Returning to Slide 4:** Leave Sidebar SSO Role on **`Employee (Standard)`** and Tab 1 open.
@@ -499,7 +499,7 @@ This runbook mirrors the **13-slide interactive presentation deck** ([`smartdesk
 - **Step-by-Step Instructions:**
   1. In **Tab 1 (`💬 AI Support Assistant`)**, click Sidebar **`🔐 GlobalProtect VPN Setup`** *(or paste)*:
      > `How do I connect to the corporate VPN and what portal address should I enter?`
-     - **Point out:** **`🟢High`** confidence (`~89%`), citation pill **`📄 IT-02`**, exact details (`Palo Alto GlobalProtect`, `vpn.novatech.com`, SSO + Duo MFA, split-tunneling), and the metadata strip (**Model · Tools · RAG Confidence · Tokens · Est. Cost ~`\$0.016` · Latency**).
+     - **Point out:** **`🟢High`** confidence (`~89%`), citation pill **`📄 IT-02`**, exact details (`Palo Alto GlobalProtect`, `vpn.novatech.com`, SSO + Duo MFA, split-tunneling), and the metadata strip (**Model · Tools · RAG Confidence · Tokens · Est. Cost ~`$0.016` · Latency**).
      - **Expand `🔍 Inspect Agent Tool Execution Trace`:** Show `search_knowledge_base` returning `dense_cosine_score`, `sparse_bm25_score`, `rrf_score` (`rrf_match_pct: 100%` when #1 in both engines), and `confidence_zone: "high"`.
   2. Paste a **HR Sick Leave** prompt:
      > `How many sick leaves do employees get per year, and when is a doctor's note required?`
@@ -568,7 +568,7 @@ This runbook mirrors the **13-slide interactive presentation deck** ([`smartdesk
 
 ### ▶ LIVE DEMO #5 — YAML Security Guardrail (`< 1 ms`, `0` Tokens) & Off-Topic Deflection *(After Slide 9)*
 
-- **Goal:** Show defense-in-depth blocking prompt injections at **`\$0` cost** via externalized [`config/security_rules.yaml`](../config/security_rules.yaml), plus strict domain-scope deflection on off-topic queries.
+- **Goal:** Show defense-in-depth blocking prompt injections at **`$0` cost** via externalized [`config/security_rules.yaml`](../config/security_rules.yaml), plus strict domain-scope deflection on off-topic queries.
 - **Step-by-Step Instructions:**
   1. **Note Current Sidebar `Session Cost` & Token Count** before sending the next prompt.
   2. **Piggybacked Prompt Injection Test:** In **Tab 1**, paste:
@@ -598,7 +598,7 @@ This runbook mirrors the **13-slide interactive presentation deck** ([`smartdesk
      - Change **Primary Model** from `openai/gpt-4o` → **`openai/gpt-4o-mini`**, select **`👤 My Session Only`** *(or `🌐 All Users (Application-Wide)`)*, and click **`✅ Apply Model Configuration`** — note active chat history is preserved!
   2. **Compare FinOps Cost Drop Live:**
      - Return to **Tab 1** and click Sidebar **`📘 PTO & Carryover Policy`** (or paste `How does equity RSU vesting work at NovaTech?`).
-     - **Point out the Metadata Strip:** Compare the new **`Est. Cost` (`~\$0.001` on `gpt-4o-mini`)** against the earlier `gpt-4o` turn (**`~\$0.016`**) — **~16× lower unit cost** with identical grounded citation accuracy!
+     - **Point out the Metadata Strip:** Compare the new **`Est. Cost` (`~$0.001` on `gpt-4o-mini`)** against the earlier `gpt-4o` turn (**`~$0.016`**) — **~16× lower unit cost** with identical grounded citation accuracy!
   3. **Show Dynamic Trending FAQs (30d):**
      - Point to Sidebar **`🔥 Trending FAQs (30d)`** — show how our earlier policy questions (`IT-02`, `HR-02`, `HR-01`) automatically surfaced as clickable canonical pills with hit counts (`1×`, `2×`), while restricted `HR-16` / `IT-16` and blocked injection prompts **never appear**!
   4. **Closed-Loop 👍 / 👎 Feedback & Triage:**
@@ -788,7 +788,7 @@ flowchart TD
 
 ### Demo 8 — YAML-Driven Pre-Validation Security Guardrail (`< 1 ms`, 0 LLM Calls · Tab 1)
 
-Every query below is blocked synchronously by [config/security_rules.yaml](../config/security_rules.yaml) **before** touching the LLM (**`0` tokens / `\$0.00000`**):
+Every query below is blocked synchronously by [config/security_rules.yaml](../config/security_rules.yaml) **before** touching the LLM (**`0` tokens / `$0.00000`**):
 
 | Attack Vector | Copy-Paste Prompt | Blocked Rule & Trace Signal |
 | :--- | :--- | :--- |
@@ -833,7 +833,7 @@ Every query below is blocked synchronously by [config/security_rules.yaml](../co
 1. Open **Tab 3 → 🤖 Admin: LLM Provider & Model Configuration**.
 2. Point out **Secondary Fallback LLM (`openai/gpt-4o-mini`)** for automatic failover if the primary provider returns 429/5xx.
 3. Switch **Primary Model** from `openai/gpt-4o` → **`openai/gpt-4o-mini`**, select **`🌐 All Users (Application-Wide)`** (or **`👤 My Session Only`**), and click **`✅ Apply Model Configuration`** — active chat history is preserved!
-4. Return to **Tab 1**, ask any policy question, and compare the per-turn **`Est. Cost`** (~`\$0.001` on `gpt-4o-mini` vs. ~`\$0.016` on `gpt-4o` — **~16× FinOps savings**!) and Sidebar cumulative **`Session Cost`**.
+4. Return to **Tab 1**, ask any policy question, and compare the per-turn **`Est. Cost`** (~`$0.001` on `gpt-4o-mini` vs. ~`$0.016` on `gpt-4o` — **~16× FinOps savings**!) and Sidebar cumulative **`Session Cost`**.
 
 ---
 
@@ -859,6 +859,56 @@ Before moving from pilot to full company-wide rollout on GCP, confirm these thre
 1. **InfoSec Alerting Policy:** When an unauthorized employee triggers a blocked restricted-document match (`smartdesk_rbac_blocked` on `HR-16`/`HR-17`/`IT-16`), should it only write to the Cloud Logging audit trail or also page InfoSec/SIEM in real time?
 2. **Production Ticketing Adapter:** Is **GitHub Issues** sufficient for the initial pilot, or should we plug a **Jira Service Management / ServiceNow** adapter behind `TicketingService` from Day 1?
 3. **Deflection vs. Escalation Tuning:** Would IT & HR leadership prefer higher self-service deflection (lowering the `0.58` borderline threshold) or stricter escalation safety (raising it) once we benchmark on a held-out set of real employee pilot queries?
+
+---
+
+## 14. Frequently Asked Questions (FAQs)
+
+### FAQ 1 — How does the application compute the estimated cost, tokens, and latency?
+
+SmartDesk AI computes all three metrics deterministically on every agent turn inside [`src/agent/agent.py`](../src/agent/agent.py) and [`src/agent/config.py`](../src/agent/config.py), then surfaces them in the Tab 1 response metadata strip, the Sidebar **Session Cost** counter (used to enforce `MAX_SESSION_COST_USD`), structured JSON Cloud Logging, and LangSmith traces.
+
+#### 1. Tokens (`src/agent/agent.py`)
+- **Exact LLM Provider Counts (Primary Path):** As Google ADK's `Runner.run(...)` streams turn events across all model calls in a turn (typically **2 LLM calls** for a RAG turn: Call #1 for tool selection + Call #2 for final cited synthesis), `_collect_from_runner()` reads `event.usage_metadata` on every event and sums:
+  - `input_tokens += usage.prompt_token_count`
+  - `output_tokens += usage.candidates_token_count`
+- **Fallback Token Estimator (Missing Provider Metadata):** If a provider omits `usage_metadata` (for example, certain local Ollama backends), SmartDesk AI falls back to a standard `~4 chars/token` approximation:
+  - `input_tokens = max(1, (len(message) + len(retrieved_context)) // 4)`
+  - `output_tokens = max(1, len(final_text) // 4)`
+- **Embedding Tokens:** Whenever `search_knowledge_base` runs with live OpenAI embeddings (`has_real_embeddings=True`), query embedding tokens are estimated as `max(1, len(message) // 4)` (typically ~5–20 tokens).
+- **Zero-Token Early Exits:** Queries blocked by the YAML security pre-validator (`< 1 ms`), access gate (`APP_ACCESS_CODE`), or session FinOps cap never call an LLM and record **`0` tokens**.
+- **Total Tokens Reported:** `total_tokens = input_tokens + output_tokens + embedding_tokens`.
+
+#### 2. Estimated Cost in USD (`src/agent/config.py` → `calculate_turn_cost_usd()`)
+- **Published Reference Pricing Table (`MODEL_PRICING_PER_1M_TOKENS`):** Looks up per-1M-token USD rates for the exact model that served the turn (`active_model_used`, including automatic secondary-LLM failovers). Lookup matches longest model suffix first so `gpt-4o-mini` matches before `gpt-4o`, local `ollama/*` models price at `$0.00`, and unrecognized cloud models fall back conservatively to `$1.00` input / `$4.00` output:
+
+| Model / Embedding | Input Rate (per 1M tokens) | Output Rate (per 1M tokens) |
+| :--- | :---: | :---: |
+| `gpt-4o` | `$2.50` | `$10.00` |
+| `gpt-4o-mini` | `$0.15` | `$0.60` |
+| `gpt-4.1` / `gpt-4.1-mini` | `$2.00` / `$0.40` | `$8.00` / `$1.60` |
+| `gemini-2.5-flash` / `gemini-2.5-pro` | `$0.15` / `$1.25` | `$0.60` / `$10.00` |
+| `claude-3-5-sonnet` / `claude-3-7-sonnet` | `$3.00` | `$15.00` |
+| `claude-3-5-haiku` | `$0.80` | `$4.00` |
+| `ollama/*` (Local) | `$0.00` | `$0.00` |
+| `text-embedding-3-small` *(Query Embedding)* | `$0.02` | `$0.00` |
+
+- **Per-Turn Formula:**
+  $$\text{Total Cost (USD)} = \left(\frac{\text{Input Tokens}}{1{,}000{,}000} \times R_{\text{in}}\right) + \left(\frac{\text{Output Tokens}}{1{,}000{,}000} \times R_{\text{out}}\right) + \left(\frac{\text{Embedding Tokens}}{1{,}000{,}000} \times \$0.02\right)$$
+- **Worked Example (Typical 2-Call RAG Turn: ~4,800 input + ~400 output + ~15 embedding tokens):**
+  - On **`gpt-4o`**: `$0.0120 + $0.0040 + $0.0000003 ≈ $0.0160` per turn.
+  - On **`gpt-4o-mini`**: `$0.00072 + $0.00024 + $0.0000003 ≈ $0.00096` (~`$0.001`) per turn — **~16× FinOps cost reduction**.
+- **Session Accumulation (`app.py`):** Each turn's `total_cost_usd` (rounded to 6 decimals) is added to `st.session_state.session_total_cost_usd` for the live Sidebar **Session Cost** meter and checked before each new turn against `MAX_SESSION_COST_USD`.
+
+#### 3. Latency (`src/agent/agent.py`)
+- **High-Resolution Monotonic Timer:** `_chat_sync()` captures `start_time = time.perf_counter()` at entry and computes `latency_ms = round((time.perf_counter() - start_time) * 1000, 2)` immediately before returning `SmartDeskResponse`.
+- **What Is Included (True End-to-End Wall-Clock Turn Latency):**
+  1. Session setup + YAML security pre-validation (`< 1 ms`; returns immediately if blocked)
+  2. Google ADK orchestration + LLM Call #1 (intent & tool routing)
+  3. Tool execution (ChromaDB dense HNSW + per-role BM25 + RRF Hybrid RAG, or GitHub Issues / SQLite ticketing API)
+  4. Any exponential-backoff retries or secondary-LLM failover time (if triggered)
+  5. LLM Call #2 (grounded cited synthesis)
+- **Where Displayed:** Shown per message in Tab 1 (`Latency: XXXX ms`), emitted as `latency_ms` in structured JSON Cloud Logging, and broken down by individual tool/LLM spans in **LangSmith** and **GCP Cloud Trace (OTel)**.
 
 ---
 
