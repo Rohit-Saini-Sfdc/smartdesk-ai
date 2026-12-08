@@ -835,14 +835,23 @@ with tab_chat:
                                 st.markdown(f"**Step {tc_i}: `{tc['name']}`**")
                                 col_a, col_b = st.columns(2)
                                 with col_a:
-                                    st.caption("Arguments")
-                                    st.json(tc.get("args", {}))
+                                    st.caption("Arguments (click top-right icon to copy JSON)")
+                                    st.code(
+                                        json.dumps(tc.get("args", {}), indent=2, default=str),
+                                        language="json",
+                                        wrap_lines=True,
+                                    )
                                 with col_b:
-                                    st.caption("Tool Output Summary")
+                                    st.caption("Tool Output Summary (click top-right icon to copy JSON)")
                                     resp_preview = dict(tc.get("response") or {})
                                     if "context" in resp_preview and len(str(resp_preview["context"])) > 350:
                                         resp_preview["context"] = str(resp_preview["context"])[:350] + "... [truncated]"
-                                    st.json(resp_preview)
+                                    st.code(
+                                        json.dumps(resp_preview, indent=2, default=str),
+                                        language="json",
+                                        wrap_lines=True,
+                                        height=300,
+                                    )
 
                 # Inline 👍 / 👎 Self-Improvement Feedback Loop (skip initial welcome message)
                 if idx > 0:

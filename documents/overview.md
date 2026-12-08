@@ -905,4 +905,31 @@ SmartDesk AI measures all three metrics on every conversation turn and displays 
 
 ---
 
+### FAQ 2 — How does the system calculate the Confidence Score?
+
+SmartDesk AI computes a **0%–100% Confidence Score** on every knowledge base search **before** the LLM writes a single word. Its job is to decide whether the retrieved policy genuinely answers the user's question or whether the agent should offer/escalate to a human support ticket instead of guessing.
+
+#### 1. Four Blended Signals (Hybrid Mode)
+Rather than trusting a single metric, the system blends **four complementary signals** on the top-ranked authorized policy:
+
+| Signal | Weight | What It Measures |
+| :--- | :---: | :--- |
+| **Hybrid Agreement (Normalized RRF)** | **35%** | Did **both** semantic vector search and BM25 keyword search rank this same policy near the very top? (`100%` means Rank #1 in both engines.) |
+| **Semantic Similarity (Dense Cosine)** | **30%** | How close is the *meaning* of the user's question to the policy's embedding vector (scale `0.0–1.0`, higher = closer meaning)? |
+| **Parent Policy Term Coverage** | **20%** | What share of the meaningful words in the user's question actually appear in the full parent policy document (title, body, keywords, and sample questions)? |
+| **Keyword Match Strength (Normalized BM25)** | **15%** | How strongly do rare, distinctive terms in the question match the policy in the isolated per-role BM25 index? |
+
+*(When running completely offline without an OpenAI embedding key, the system automatically shifts to BM25-only weights: **50% Rank + 30% Term Coverage + 20% BM25 Strength**.)*
+
+#### 2. Built-In Anti-Hallucination Safeguards (Before the Score Is Finalized)
+- **Known Knowledge-Gap Detector:** Certain out-of-scope requests (such as broken hardware, office parking, 9-month sabbaticals, or production AWS root access) share everyday words with valid policies. A dedicated gap check forces those straight to **Low (`15%`)** so they never trigger false answers.
+- **Weak-Signal Cap:** Because rank-based fusion (RRF) always crowns a "#1" document even when every document is a poor match, a weak-signal check caps confidence at **≤ 35%** whenever semantic similarity, BM25 score, and term coverage are all simultaneously weak.
+
+#### 3. How the Score Drives the 3-Zone Confidence Gate
+- **🟢 High (`≥ 58%`):** Strong match — the agent synthesizes a direct, grounded answer citing the authoritative policy source(s).
+- **🟡 Borderline (`38% – 57%`):** Moderate match — the agent shares the closest relevant policy with its citation **and** proactively offers to open a support ticket if the employee's specific case needs human review.
+- **🔴 Low (`< 38%`) or Knowledge Gap:** Insufficient coverage — the agent refuses to guess or fabricate rules and offers to draft a support ticket for the appropriate IT or HR team.
+
+---
+
 *See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-22`) and [`readme.md`](../readme.md) for quickstart & sample flows.*
