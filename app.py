@@ -1238,8 +1238,99 @@ with tab_kb:
                 "Switch role to `HR Staff` or `IT Admin` above to compare!"
             )
 
+        # Post-Retrieval Confidence & Gate Decision Breakdown (explains exact scoring & why chunks are kept vs dropped)
+        with st.container(border=True):
+            st.markdown("##### 🧮 Post-Retrieval Confidence & Gate Decision Breakdown")
+            low_thr = res.metadata.get("threshold", 0.38)
+            high_thr = res.metadata.get("high_threshold", 0.58)
+            hybrid_mode = retriever.has_real_embeddings
+
+            if not res.chunks:
+                st.markdown(
+                    "- **Outcome:** `0` authorized chunks matched → Confidence **`0.0%`** → **Escalates to Support Ticket**."
+                )
+            else:
+                top_c = res.chunks[0]
+                rrf_norm = min(1.0, top_c.score / top_c.rrf_max) if top_c.rrf_max else 0.0
+                dense_val = top_c.dense_score if top_c.dense_score is not None else 0.0
+                bm25_val = top_c.sparse_score if top_c.sparse_score is not None else 0.0
+                bm25_norm = min(1.0, bm25_val / 15.0)
+
+                if res.escalation_needed and abs(res.confidence - 0.15) < 1e-6:
+                    st.markdown(
+                        f"- **1. Known Knowledge-Gap Rule Triggered:** Query matched a deliberate out-of-scope gap pattern → "
+                        f"confidence forced to **`15.0%`** (`< {low_thr:.0%}` Low threshold).\n"
+                        f"- **2. Action Taken After Retrieval:** All **{len(res.chunks)}** retrieved candidates below are "
+                        f"**DROPPED (`sources: []`)** before calling the LLM so it never cites unrelated policies — "
+                        f"agent prompts for a **{res.suggested_category}** support ticket instead."
+                    )
+                elif res.escalation_needed:
+                    if hybrid_mode:
+                        dense_status = f"`{dense_val:.3f}` < `0.42` ❌ Low Semantic Match" if dense_val < 0.42 else f"`{dense_val:.3f}` ≥ `0.42` ✅"
+                        bm25_status = f"`{bm25_val:.2f}` < `15.0` ❌ Not a Strong Keyword Match" if bm25_val < 15.0 else f"`{bm25_val:.2f}` ≥ `15.0` ✅"
+                        st.markdown(
+                            f"- **1. Top #1 Authorized Candidate Evaluated (`{top_c.doc_id}`):** "
+                            f"Dense Cosine = {dense_status} · BM25 = {bm25_status} · RRF = `{rrf_norm:.1%}`\n"
+                            f"- **2. Weak-Signal Guard Triggered (`Dense < 0.42` AND `BM25 < 15.0`):** "
+                            f"Relative RRF rank is ignored so weak matches cannot inflate confidence. "
+                            f"Confidence capped via `min(0.35, 0.50 × Dense + 0.25 × BM25_norm)` = **`{res.confidence:.1%}`** "
+                            f"(`< {low_thr:.0%}` Low threshold).\n"
+                            f"- **3. Action Taken After Retrieval:** All **{len(res.chunks)}** candidates below are "
+                            f"**DROPPED (`sources: []`)** before calling the LLM (prevents citing unrelated policies & saves tokens) → "
+                            f"agent escalates to a **{res.suggested_category}** support ticket."
+                        )
+                    else:
+                        st.markdown(
+                            f"- **1. Top #1 Authorized Candidate (`{top_c.doc_id}`, Offline BM25-Only Mode):** "
+                            f"BM25 = `{bm25_val:.2f}` (`< 5.5` weak-signal cutoff) · RRF = `{rrf_norm:.1%}`\n"
+                            f"- **2. Confidence Capped:** `min(0.35, RRF_norm × BM25_norm)` = **`{res.confidence:.1%}`** (`< {low_thr:.0%}`).\n"
+                            f"- **3. Action Taken After Retrieval:** All **{len(res.chunks)}** candidates below are **DROPPED (`sources: []`)** → escalates to ticket."
+                        )
+                else:
+                    if hybrid_mode:
+                        formula_line = (
+                            f"`0.40 × RRF_norm ({rrf_norm:.3f}) + 0.40 × Dense ({dense_val:.3f}) + "
+                            f"0.20 × BM25_norm ({bm25_norm:.3f})` → Final Confidence **`{res.confidence:.1%}`**"
+                        )
+                        guard_note = (
+                            f"Passed weak-signal guard (`Dense ≥ 0.42` or `BM25 ≥ 15.0` — "
+                            f"actual Dense: `{dense_val:.3f}`, BM25: `{bm25_val:.2f}`)."
+                        )
+                    else:
+                        formula_line = (
+                            f"`0.55 × RRF_norm ({rrf_norm:.3f}) + 0.45 × BM25_norm ({bm25_norm:.3f})` "
+                            f"→ Final Confidence **`{res.confidence:.1%}`** *(Offline BM25-only mode)*"
+                        )
+                        guard_note = f"Passed offline BM25 guard (`BM25 {bm25_val:.2f} ≥ 5.5`)."
+
+                    if res.confidence_zone == "borderline":
+                        action_line = (
+                            f"**Borderline Zone (`{low_thr:.0%} – {high_thr:.0%}`):** All **{len(res.chunks)}** candidates below "
+                            "are **KEPT & sent to the LLM** as full parent policies → answers with citations **+ proactive ticket offer**."
+                        )
+                    else:
+                        action_line = (
+                            f"**High Zone (`≥ {high_thr:.0%}`):** All **{len(res.chunks)}** candidates below "
+                            "are **KEPT & sent to the LLM** as full parent policies → **direct cited answer**."
+                        )
+
+                    st.markdown(
+                        f"- **1. Top #1 Authorized Candidate (`{top_c.doc_id}`):** {guard_note}\n"
+                        f"- **2. 3-Signal Confidence Formula:** {formula_line}\n"
+                        f"- **3. Action Taken After Retrieval:** {action_line}"
+                    )
+
+            st.caption(
+                f"3-Zone Thresholds: 🔴 Low / Drop & Escalate (< {low_thr:.0%})  ·  "
+                f"🟡 Borderline / Answer + Offer Ticket ({low_thr:.0%}–{high_thr:.0%})  ·  "
+                f"🟢 High / Direct Cited Answer (≥ {high_thr:.0%})"
+            )
+
         if res.chunks:
-            st.markdown("**Top Ranked Chunks (Hybrid Dense + BM25 → RRF Fusion):**")
+            if res.escalation_needed:
+                st.markdown("**🗑️ Top 3 Candidates Retrieved (Dropped Before LLM — Shown Here for Debugging):**")
+            else:
+                st.markdown("**✅ Top 3 Ranked Chunks (Sent to LLM as Full Parent Policies):**")
             for rank_i, ch in enumerate(res.chunks, start=1):
                 dense_lbl = f"{ch.dense_score:.3f} (#{ch.dense_rank})" if ch.dense_score is not None else "N/A"
                 sparse_lbl = f"{ch.sparse_score:.2f} (#{ch.sparse_rank})" if ch.sparse_score is not None else "N/A"
