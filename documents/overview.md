@@ -960,4 +960,23 @@ Quality is verified across **three automated layers** — all reproducible on de
 
 ---
 
+### FAQ 4 — How does Google ADK orchestration compare to LangGraph (nodes and edges)?
+
+They solve the same orchestration problem using **different mental models**:
+
+- **LangGraph (Explicit State Graph):** You wire an explicit graph of **Nodes** (Python functions such as intent router, RAG lookup, ticket draft) connected by fixed or conditional **Edges**, passing a shared state dictionary from node to node.
+- **Google ADK (Agent + Tools Loop & Composable Workflow Agents):** Rather than drawing nodes and edges manually, SmartDesk AI defines an **LLM Agent** equipped with a dynamic system instruction, **5 strictly-typed tools** (RAG search, ticket draft, ticket creation, status lookup, comments), and a shared **Session Service**:
+  - On each turn, ADK's runner executes an automatic **ReAct tool-calling loop**: *User Message → LLM selects tool → ADK runs Python tool & updates session state → LLM reads output → either calls another tool or synthesizes the final response.*
+  - All critical safety boundaries remain **100% deterministic in code** — YAML security pre-validation runs *before* the agent loop, Pre-Retrieval RBAC runs inside the search tool, and Human-in-the-Loop approval (`user_confirmed=True`) is enforced programmatically before any ticket write.
+  - When rigid multi-step pipelines or multi-agent delegation are needed, Google ADK composes specialist agents using **`SequentialAgent`**, **`ParallelAgent`**, **`LoopAgent`**, and **`sub_agents`** instead of explicit edge wiring.
+
+| Dimension | LangGraph | Google ADK (SmartDesk AI) |
+| :--- | :--- | :--- |
+| **Core Model** | Explicit graph of **Nodes + Conditional Edges** | **Agent + Tools event loop** (plus `Sequential` / `Parallel` / `Loop` / `sub_agents`) |
+| **Routing** | Explicit router node + edge functions | Dynamic instruction + tool-calling loop backed by deterministic tool guards |
+| **Session Memory** | Graph state + checkpointer | Event-backed `SessionService` state shared across tools & turns |
+| **Cloud / Telemetry Fit** | Framework-native (LangSmith) | Native OpenTelemetry tracing + direct deployment to **Vertex AI Agent Engine** (plus LangSmith via decorator) |
+
+---
+
 *See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-22`) and [`readme.md`](../readme.md) for quickstart & sample flows.*
