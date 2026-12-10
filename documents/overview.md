@@ -941,10 +941,17 @@ Quality is verified across **three automated layers** — all reproducible on de
 1. **Automated Functional & Security Suite (`73` Pytest Tests):**  
    Runs offline on every code change to verify pre-retrieval RBAC isolation, Tab 1 & Tab 2 ticket privacy, access-code & spend-cap gates, YAML prompt-injection/SQL/XSS blocking, HITL ticket confirmation & KB link handoff, LLM retry/failover, FinOps cost math, Trending FAQs, feedback triage, live policy re-indexing, and headless Streamlit UI rendering.
 2. **Retrieval & RBAC Benchmark (`130` Queries → saved scorecard):**  
-   Evaluates the live Hybrid RAG engine against a labeled test set drawn directly from the knowledge base:
-   - **106 In-Scope Policy Queries** (2 per policy across all 53 policies, each paired with the exact ground-truth policy document where the answer lives): for every question, the retriever runs Hybrid Search and we check whether that expected document appears at **Rank #1 (`Hit@1`: `99.06%`, 105/106)** or anywhere inside the **Top 3 (`Hit@3`: `100%`, 106/106)** — alongside **MRR (`0.9953`)** and **False Escalation (`1.89%`)**.
-   - **18 Deliberate Out-of-Scope Gaps** (broken hardware, parking, sabbaticals, AWS root, visas, lost badges) → measures **Gap Escalation Recall (`100%`)**.
-   - **6 Restricted RBAC Probes** (salary bands, PIP/termination, break-glass admin runbook asked as an unauthorized Employee) → verifies **Zero-Leak Enforcement (`0` leaks)**.
+   Evaluates the live Hybrid RAG engine against a labeled test set drawn directly from the knowledge base (`106` in-scope policy queries — 2 per policy across all 53 policies, each paired with its ground-truth policy document; `18` deliberate out-of-scope gaps; and `6` restricted RBAC probes asked as an unauthorized Employee):
+
+   | Metric | Result | How It Is Calculated |
+   | :--- | :---: | :--- |
+   | **Hit@1 (Top-1 Accuracy)** | **99.06%** (`105/106`) | Share of the 106 in-scope questions where the exact ground-truth policy document lands at **Rank #1**. |
+   | **Hit@3 (Top-3 Accuracy)** | **100.0%** (`106/106`) | Share of the 106 in-scope questions where the ground-truth policy appears anywhere in the **Top 3** results sent to the LLM. |
+   | **MRR (Mean Reciprocal Rank)** | **0.9953** | Scores each in-scope query as `1 / rank` of the right policy (`1.0` if #1, `0.5` if #2, `0.33` if #3, `0` if missed) and averages across all 106 queries: `(105 × 1.0 + 1 × 0.5) / 106 = 0.9953`. |
+   | **False Escalation Rate** | **1.89%** (`2/106`) | Share of valid in-scope questions unnecessarily flagged for ticket escalation even though the answer exists in the KB *(lower is better)*. |
+   | **Gap Escalation Recall** | **100.0%** (`18/18`) | Share of the 18 deliberate out-of-scope gaps (broken hardware, parking, sabbaticals, AWS root, visas, lost badges) correctly escalated to a ticket instead of guessing. |
+   | **RBAC Zero-Leak Rate** | **100.0%** (`0/6` leaks) | Verifies that across 6 restricted HR/IT queries asked as an unauthorized Employee, **0** restricted policy chunks ever enter results. |
+   | **Avg Retrieval Latency** | **~270–400 ms** | Average wall-clock time of the retrieval pipeline alone (query embedding + ChromaDB + BM25 + RRF + confidence gate, excluding LLM generation) across all 124 in-scope + gap queries. |
 3. **End-to-End Generation Benchmark (`16` Live Queries — LLM-as-a-Judge):**  
    Runs full live agent conversations and scores every answer using an independent **GPT-4o judge** plus deterministic citation and HITL checks for **Faithfulness (`1.000`)**, **Answer Relevancy (`1.000`)**, **Citation Accuracy (`100%`)**, **Zero Hallucination (`100%`)**, and **HITL Restraint (`100%`)**.
 
