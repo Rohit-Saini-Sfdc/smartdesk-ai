@@ -947,7 +947,7 @@ Quality is verified across **three automated layers** — all reproducible on de
    | :--- | :---: | :--- |
    | **Hit@1 (Top-1 Accuracy)** | **99.06%** (`105/106`) | Share of the 106 in-scope questions where the exact ground-truth policy document lands at **Rank #1**. |
    | **Hit@3 (Top-3 Accuracy)** | **100.0%** (`106/106`) | Share of the 106 in-scope questions where the ground-truth policy appears anywhere in the **Top 3** results sent to the LLM. |
-   | **MRR (Mean Reciprocal Rank)** | **0.9953** | Scores each in-scope query as `1 / rank` of the right policy (`1.0` if #1, `0.5` if #2, `0.33` if #3, `0` if missed) and averages across all 106 queries: `(105 × 1.0 + 1 × 0.5) / 106 = 0.9953`. |
+   | **MRR (Mean Reciprocal Rank)** | **0.9953** | For each question, take the rank where the right policy first appears and score `1 / rank` (Rank #1 → `1.0`, Rank #2 → `0.5`, Rank #3 → `0.333`, outside Top 3 → `0`), then sum all 106 scores and divide by 106: `(105 × 1.0 + 1 × 0.5) / 106 = 0.9953`. Unlike Hit@3 (which treats #1 and #3 equally), MRR rewards putting the exact right policy at **#1**. |
    | **False Escalation Rate** | **1.89%** (`2/106`) | Share of valid in-scope questions unnecessarily flagged for ticket escalation even though the answer exists in the KB *(lower is better)*. |
    | **Gap Escalation Recall** | **100.0%** (`18/18`) | Share of the 18 deliberate out-of-scope gaps (broken hardware, parking, sabbaticals, AWS root, visas, lost badges) correctly escalated to a ticket instead of guessing. |
    | **RBAC Zero-Leak Rate** | **100.0%** (`0/6` leaks) | Verifies that across 6 restricted HR/IT queries asked as an unauthorized Employee, **0** restricted policy chunks ever enter results. |
