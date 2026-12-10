@@ -977,6 +977,40 @@ They solve the same orchestration problem using **different mental models**:
 | **Session Memory** | Graph state + checkpointer | Event-backed `SessionService` state shared across tools & turns |
 | **Cloud / Telemetry Fit** | Framework-native (LangSmith) | Native OpenTelemetry tracing + direct deployment to **Vertex AI Agent Engine** (plus LangSmith via decorator) |
 
+#### How SmartDesk AI Wires Google ADK (4 Key Building Blocks)
+
+1. **Define the ADK `Agent` (Provider-Agnostic Model + Dynamic SSO Instruction + 5 Tools):**
+   ```python
+   Agent(
+       name="smartdesk_ai_agent",
+       model=LiteLlm(model=resolved_model, **llm_kwargs),
+       instruction=_dynamic_system_instruction,  # injects verified SSO role + email every turn
+       tools=[
+           search_knowledge_base,
+           draft_support_ticket,
+           create_support_ticket,
+           check_ticket_status,
+           add_ticket_comment,
+       ],
+   )
+   ```
+2. **Attach a Shared `SessionService` & `Runner` (Primary + Failover):**  
+   Both the primary `Runner` and secondary failover `Runner` share the same `InMemorySessionService`, so automatic failover or runtime model hot-swap preserves full conversation history and session state (`EventActions(state_delta=...)`).
+3. **Drive the ReAct Loop via `active_runner.run(...)`:**
+   ```python
+   events = active_runner.run(
+       user_id=user_id,
+       session_id=session_id,
+       new_message=user_content,
+   )
+   for event in events:
+       # Drives each step AND captures usage_metadata (tokens),
+       # tool calls/responses (trace), and the final response text
+       ...
+   ```
+4. **Why Iterating Over `events` Is Mandatory (Not Optional):**  
+   `active_runner.run(...)` returns a **lazy Python generator** — simply calling it does **not** execute the LLM or any tool yet. Each iteration of `for event in events:` actually **drives the ReAct loop forward one step at a time** (LLM Call #1 → tool call event → ADK runs Python tool → tool response event → LLM Call #2 → final response event), while simultaneously letting our app collect token counts, tool traces, and the final answer text. Stopping iteration early would halt the remaining steps.
+
 ---
 
 *See [`journey.md`](journey.md) for Architecture Decision Records (`AD-01`–`AD-22`) and [`readme.md`](../readme.md) for quickstart & sample flows.*
