@@ -942,7 +942,7 @@ Quality is verified across **three automated layers** — all reproducible on de
    Runs offline on every code change to verify pre-retrieval RBAC isolation, Tab 1 & Tab 2 ticket privacy, access-code & spend-cap gates, YAML prompt-injection/SQL/XSS blocking, HITL ticket confirmation & KB link handoff, LLM retry/failover, FinOps cost math, Trending FAQs, feedback triage, live policy re-indexing, and headless Streamlit UI rendering.
 2. **Retrieval & RBAC Benchmark (`130` Queries → saved scorecard):**  
    Evaluates the live Hybrid RAG engine against a labeled test set drawn directly from the knowledge base:
-   - **106 In-Scope Policy Queries** (2 per policy across all 53 policies) → measures **Hit@1 (`99.06%`)** (exact right policy ranked #1), **Hit@3 (`100%`)**, **MRR (`0.9953`)**, and **False Escalation (`1.89%`)**.
+   - **106 In-Scope Policy Queries** (2 per policy across all 53 policies, each paired with the exact ground-truth policy document where the answer lives): for every question, the retriever runs Hybrid Search and we check whether that expected document appears at **Rank #1 (`Hit@1`: `99.06%`, 105/106)** or anywhere inside the **Top 3 (`Hit@3`: `100%`, 106/106)** — alongside **MRR (`0.9953`)** and **False Escalation (`1.89%`)**.
    - **18 Deliberate Out-of-Scope Gaps** (broken hardware, parking, sabbaticals, AWS root, visas, lost badges) → measures **Gap Escalation Recall (`100%`)**.
    - **6 Restricted RBAC Probes** (salary bands, PIP/termination, break-glass admin runbook asked as an unauthorized Employee) → verifies **Zero-Leak Enforcement (`0` leaks)**.
 3. **End-to-End Generation Benchmark (`16` Live Queries — LLM-as-a-Judge):**  
