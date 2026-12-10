@@ -952,10 +952,11 @@ Quality is verified across **three automated layers** — all reproducible on de
    | **Gap Escalation Recall** | **100.0%** (`18/18`) | Tested on **18 deliberate out-of-scope gaps** where the ground truth is `should_escalate = True` (broken hardware, parking, sabbaticals, AWS root, visas, lost badges): all **18/18** were correctly escalated instead of guessing. Paired with `1.89%` False Escalation, this proves we catch 100% of gaps without over-escalating valid questions. |
    | **RBAC Zero-Leak Rate** | **100.0%** (`0/6` leaks) | Verifies that across 6 restricted HR/IT queries asked as an unauthorized Employee, **0** restricted policy chunks ever enter results. |
    | **Avg Retrieval Latency** | **~270–400 ms** | Average wall-clock time of the retrieval pipeline alone (query embedding + ChromaDB + BM25 + RRF + confidence gate, excluding LLM generation) across all 124 in-scope + gap queries. |
-3. **End-to-End Generation Benchmark (`16` Live Queries — LLM-as-a-Judge):**  
-   Runs full live agent conversations and scores every answer using an independent **GPT-4o judge** plus deterministic citation and HITL checks for **Faithfulness (`1.000`)**, **Answer Relevancy (`1.000`)**, **Citation Accuracy (`100%`)**, **Zero Hallucination (`100%`)**, and **HITL Restraint (`100%`)**.
-
-*(Continuous Improvement: Once live with real employees, any **👎 Needs Work** rating in Tab 1 can be exported as a Regression Eval JSON test case in Tab 3 so the benchmark grows from real-world queries over time.)*
+3. **End-to-End Generation Evaluation (`16` Live Queries — LLM-as-a-Judge):**  
+   Runs live end-to-end conversations (`12` in-scope queries across IT, HR, Onboarding, and Payroll + `4` deliberate out-of-scope gap queries) and evaluates every response using two layers:
+   - **Deterministic Code Checks:** Verifies **Citation Accuracy** (the expected policy ID appears in the returned citations) and **HITL Restraint** (zero tickets are silently created on gap queries without explicit user confirmation).
+   - **LLM-as-a-Judge Audit:** Sends each `{User Question, Retrieved Policy Context, Agent Answer}` tuple to a separate judge model returning structured JSON scores for **Faithfulness** (every claim, figure, and URL is strictly supported by retrieved context), **Answer Relevancy** (directly and completely answers the question), **Hallucination Detection** (flags any invented company facts), and **Gap Handling** (refuses to guess on missing topics and politely offers a support ticket).
+   - *Next step for production pilots:* Pair the judge with a cross-vendor model (e.g., Claude or Gemini auditing GPT-4o) and expand the suite continuously using real **👎 Needs Work** ratings exported from Tab 3 as **Regression Eval JSON** test cases.
 
 ---
 
