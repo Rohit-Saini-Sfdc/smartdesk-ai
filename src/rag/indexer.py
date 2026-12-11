@@ -165,6 +165,7 @@ class KnowledgeBaseIndexer:
         )
 
         self._openai_client = None
+        self.last_embedding_used_real: bool = False
 
     def _get_openai_client(self):
         if self._openai_client is None:
@@ -175,6 +176,7 @@ class KnowledgeBaseIndexer:
 
     def get_embeddings(self, texts: List[str]) -> List[List[float]]:
         """Get embeddings from OpenAI or fallback to local deterministic vector."""
+        self.last_embedding_used_real = False
         client = self._get_openai_client()
         if client and self.api_key and not self.api_key.startswith("mock_"):
             try:
@@ -182,6 +184,7 @@ class KnowledgeBaseIndexer:
                     model=self.embedding_model,
                     input=texts
                 )
+                self.last_embedding_used_real = True
                 return [item.embedding for item in response.data]
             except Exception as e:
                 logger.warning(f"OpenAI embedding call failed ({e}). Falling back to local embedding.")

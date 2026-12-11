@@ -222,9 +222,16 @@ class HybridRetriever:
 
     def _dense_search(self, query: str, top_k: int = 10, user_role: str = "employee") -> List[Dict[str, Any]]:
         """Search ChromaDB using embedding vector with pre-retrieval RBAC metadata filter."""
+        if not self.has_real_embeddings:
+            return []
         role = normalize_user_role(user_role)
         role_flag = f"role_{role}"
         query_embeddings = self.indexer.get_embeddings([query])
+        # Never query real ChromaDB vectors with a random hash fallback vector (e.g., on OpenAI 429/outage);
+        # returning [] lets retrieve() degrade cleanly to 100% Per-Role BM25 for this turn.
+        if not getattr(self.indexer, "last_embedding_used_real", False):
+            logger.warning("Dense embedding API unavailable for this turn; degrading cleanly to 100% Per-Role BM25.")
+            return []
 
         # Pre-filter restricted chunks BEFORE vector scoring so unauthorized docs never enter results
         role_chunks_count = len((self.role_bm25_indexes.get(role) or {}).get("chunks") or [])
@@ -405,6 +412,12 @@ class HybridRetriever:
         dense_results = self._dense_search(query, top_k=15, user_role=role)
         sparse_results = self._sparse_search(query, top_k=15, user_role=role)
 
+        # If OpenAI embeddings are unavailable (offline OR transient 429/spend-limit error),
+        # degrade cleanly to 100% Per-Role BM25 for this turn instead of injecting hash noise.
+        use_dense_this_turn = bool(self.has_real_embeddings and dense_results)
+        eff_dense_weight = self.dense_weight if use_dense_this_turn else 0.0
+        eff_sparse_weight = self.sparse_weight if use_dense_this_turn else 1.0
+
         # 2. Reciprocal Rank Fusion (RRF)
         rrf_scores: Dict[str, float] = {}
         chunk_map: Dict[str, Dict[str, Any]] = {}
@@ -413,13 +426,14 @@ class HybridRetriever:
         dense_scores: Dict[str, float] = {}
         sparse_scores: Dict[str, float] = {}
 
-        for item in dense_results:
-            cid = item["chunk_id"]
-            dense_ranks[cid] = item["rank"]
-            dist = float(item.get("distance", 2.0))
-            dense_scores[cid] = round(max(0.0, 1.0 - (dist / 2.0)), 4) if self.has_real_embeddings else 0.0
-            chunk_map[cid] = item
-            rrf_scores[cid] = self.dense_weight * (1.0 / (self.rrf_k + item["rank"]))
+        if use_dense_this_turn:
+            for item in dense_results:
+                cid = item["chunk_id"]
+                dense_ranks[cid] = item["rank"]
+                dist = float(item.get("distance", 2.0))
+                dense_scores[cid] = round(max(0.0, 1.0 - (dist / 2.0)), 4)
+                chunk_map[cid] = item
+                rrf_scores[cid] = eff_dense_weight * (1.0 / (self.rrf_k + item["rank"]))
 
         for item in sparse_results:
             cid = item["chunk_id"]
@@ -427,7 +441,7 @@ class HybridRetriever:
             sparse_scores[cid] = round(float(item.get("bm25_score", 0.0)), 2)
             if cid not in chunk_map:
                 chunk_map[cid] = item
-            score_increment = self.sparse_weight * (1.0 / (self.rrf_k + item["rank"]))
+            score_increment = eff_sparse_weight * (1.0 / (self.rrf_k + item["rank"]))
             rrf_scores[cid] = rrf_scores.get(cid, 0.0) + score_increment
 
         # Rank by fused RRF score
@@ -461,7 +475,7 @@ class HybridRetriever:
             if known_gap_matched:
                 break
 
-        max_theoretical_rrf = (self.dense_weight + self.sparse_weight) / (self.rrf_k + 1)
+        max_theoretical_rrf = (eff_dense_weight + eff_sparse_weight) / (self.rrf_k + 1)
         retrieved_chunks: List[RetrievedChunk] = []
         seen_docs = set()
 
@@ -507,7 +521,7 @@ class HybridRetriever:
 
             # Check dense semantic similarity (Chroma L2 squared dist on unit vectors -> cos_sim = 1 - d/2)
             top_dense_sim = 0.0
-            if self.has_real_embeddings:
+            if use_dense_this_turn:
                 for item in dense_results:
                     if item["doc_id"] == top_doc.doc_id:
                         dist = float(item.get("distance", 2.0))
@@ -515,7 +529,7 @@ class HybridRetriever:
 
             bm25_norm = min(1.0, top_bm25 / 15.0)
 
-            if self.has_real_embeddings:
+            if use_dense_this_turn:
                 # Weak-signal guard: if semantic similarity is low (< 0.42) AND BM25 is not a
                 # genuinely strong keyword match (< 15.0), cap confidence in the Low (< 0.38) zone
                 # so unrelated docs trigger ticket escalation instead of false High scores.

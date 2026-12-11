@@ -191,7 +191,7 @@ def test_three_zone_confidence_gate_tool_responses(isolated_tools):
     # Borderline zone (simulated between 0.38 and 0.58)
     orig_high_thresh = isolated_tools.retriever.high_confidence_threshold
     try:
-        isolated_tools.retriever.high_confidence_threshold = 0.99
+        isolated_tools.retriever.high_confidence_threshold = 1.01
         border_res = isolated_tools.search_knowledge_base(
             tool_context=ctx,
             query="How do I connect to the corporate GlobalProtect VPN?",

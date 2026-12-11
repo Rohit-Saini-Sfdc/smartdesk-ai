@@ -192,7 +192,7 @@ def _cached_retriever(schema_version: str) -> HybridRetriever:
 
 
 def get_retriever() -> HybridRetriever:
-    return _cached_retriever("v5_weak_signal_15")
+    return _cached_retriever("v6_graceful_bm25_degradation")
 
 
 @st.cache_resource(show_spinner="Connecting Ticketing Service...")
