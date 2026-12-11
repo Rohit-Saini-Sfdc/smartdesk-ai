@@ -18,8 +18,8 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
     "Google Gemini": {
         "prefix": "gemini",
         "env_var": "GEMINI_API_KEY",
-        "models": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
-        "default_model": "gemini-2.5-flash",
+        "models": ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-pro", "gemini-2.5-flash"],
+        "default_model": "gemini-3.5-flash-lite",
         "notes": "Requires GEMINI_API_KEY (Google AI Studio) in environment or session override.",
     },
     "Anthropic Claude": {
@@ -36,8 +36,8 @@ PROVIDER_CATALOG: Dict[str, Dict[str, Any]] = {
     "Vertex AI (GCP)": {
         "prefix": "vertex_ai",
         "env_var": "GOOGLE_CLOUD_PROJECT",
-        "models": ["gemini-2.5-pro", "gemini-2.5-flash"],
-        "default_model": "gemini-2.5-flash",
+        "models": ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-pro", "gemini-2.5-flash"],
+        "default_model": "gemini-3.5-flash-lite",
         "notes": "Uses GCP Application Default Credentials + GOOGLE_CLOUD_PROJECT.",
     },
     "Ollama (Local)": {
@@ -136,6 +136,8 @@ MODEL_PRICING_PER_1M_TOKENS: Dict[str, Dict[str, float]] = {
     "gpt-4o": {"input": 2.50, "output": 10.00},
     "gpt-4.1-mini": {"input": 0.40, "output": 1.60},
     "gpt-4.1": {"input": 2.00, "output": 8.00},
+    "gemini-3.5-flash-lite": {"input": 0.10, "output": 0.40},
+    "gemini-3.5-flash": {"input": 0.15, "output": 0.60},
     "gemini-2.5-flash": {"input": 0.15, "output": 0.60},
     "gemini-2.5-pro": {"input": 1.25, "output": 10.00},
     "gemini-2.0-flash": {"input": 0.10, "output": 0.40},
@@ -149,7 +151,7 @@ FALLBACK_MODEL_PRESETS: List[str] = [
     "None (Disabled)",
     "openai/gpt-4o-mini",
     "openai/gpt-4.1-mini",
-    "gemini/gemini-2.5-flash",
+    "gemini/gemini-3.5-flash-lite",
     "anthropic/claude-3-5-haiku-20241022",
     "ollama_chat/llama3.1",
 ]
