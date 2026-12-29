@@ -1,5 +1,10 @@
 # SmartDesk AI — Intelligent IT & HR Operations Agent
 
+![Status](https://img.shields.io/badge/Status-Completed-16A34A?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v1.0.0-2563EB?style=flat-square)
+![Tests](https://img.shields.io/badge/Tests-73%2F73%20Passing-0891B2?style=flat-square)
+[![Live App](https://img.shields.io/badge/Live%20Demo-Streamlit%20Cloud-FF4B4B?style=flat-square)](https://smartdesk-ai-novatech.streamlit.app/)
+
 **Live App:** https://smartdesk-ai-novatech.streamlit.app/ *(Streamlit Community Cloud + live GitHub Issues ticketing)*
 
 **SmartDesk AI** is an enterprise conversational operations agent designed as a first-line support tier for employee IT and HR services. Built for *NovaTech Solutions* (a fictional 500-employee enterprise SaaS), SmartDesk AI resolves repetitive questions from a curated knowledge base, autonomously escalates unresolvable queries by opening support tickets, and enables employees to track ticket status in real-time.
